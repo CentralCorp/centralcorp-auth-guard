@@ -1,19 +1,27 @@
 # CentralCorp Auth-Guard (`cc-ag-v1`)
 
-Pre-join cryptographic authentication mod & zero-dependency Java 8 core library for the **CentralCorp Auth-Guard v1 (`cc-ag-v1`)** protocol.
+Pre-join cryptographic authentication mod, proxy/server plugins, and zero-dependency Java 8 core library for the **CentralCorp Auth-Guard v1 (`cc-ag-v1`)** protocol.
 
-Ensures players joining protected Minecraft servers launched from the official **CentralCorp Launcher** with a valid, single-use Ed25519-signed `ccag1` ticket issued by **CentralPanel v2** or **centralcorp-panel-plugin**.
+Ensures players joining protected Minecraft servers launched from the official **CentralCorp Launcher** present a valid, single-use Ed25519-signed `ccag1` ticket issued by **CentralPanel v2** or **centralcorp-panel-plugin**.
 
-## Repository Structure
+## Compatibility & Status Matrix
 
-| Module | Java Target | Description |
-| :--- | :--- | :--- |
-| `core/` | Java 8 (`--release 8`) | Zero-dependency runtime library: strict `Base64Url`, `MiniJson`, pure Java 8 RFC 8032 `Ed25519Verifier`, `CryptoUtils`, `TicketParser`, binary `AuthProtocol`, `AuthGuardConfig`, `ReplayCache`, `JwksCache`, `ServerAuthVerifier`, `ClientTicketProvider`, `LauncherModVersion`. |
-| `adapters/common-adapter/` | Java 8 (`--release 8`) | Shared config bootstrap (`centralcorp-auth-guard.properties`) and daemon verification thread pool factory. |
-| `adapters/fabric-1.21.1/` | Java 21 | Fabric Login Query adapter (`centralcorp:auth`) using `ServerLoginNetworking` / `ClientLoginNetworking` + async `LoginSynchronizer.waitFor(...)`. |
-| `adapters/fabric-1.20.1/` | Java 17 | Fabric 1.20.1 Login Query adapter (`centralcorp:auth`). |
-| `adapters/neoforge-1.21.1/` | Java 21 | NeoForge `CONFIGURATION`-phase custom payload adapter (`RegisterPayloadHandlersEvent` + `RegisterConfigurationTasksEvent` + `ICustomConfigurationTask`). |
-| `adapters/forge-1.20.1/` | Java 17 | Forge `SimpleChannel` + `PlayerNegotiationEvent` async pre-join handshake adapter. |
+| Version / Platform | Channel | Phase | Status | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `core/` (Java 8) | N/A | Library | Compiled + Tested | Zero runtime deps; RFC 8032 Ed25519, `AuthProtocol`, `ServerAuthVerifier`, `ClientTicketProvider`, `LegacyFreezeManager`, JUnit 5 suite. |
+| `adapters/common-adapter/` (Java 8) | N/A | Shared | Compiled | Shared `centralcorp-auth-guard.properties` bootstrap & daemon verification executor. |
+| **Velocity 3.3+ / 3.4** (`plugins/velocity/`) | `centralcorp:auth` | `LOGIN` (`PreLoginEvent` + `LoginPhaseConnection`) | **Compiled Live** | True pre-world login gating before backend connect; applies canonical `GameProfile` in `online-mode=false`. Recommended for Paper networks. |
+| **Paper 1.21+** (`plugins/paper/`) | `centralcorp:auth` | Post-login freeze (`LegacyFreezeManager`) | **Compiled Live** | Blinds, grants invulnerability, and cancels move/chat/commands/break/place/interact/inventory/drop/pickup/PVP until verified or timed out (`auth_timeout_seconds`, default `8`). Prefer Velocity in front of Paper for true pre-world gating. |
+| **BungeeCord 1.21** (`plugins/bungeecord/`) | `centralcorp:auth` | Post-login freeze (`LegacyFreezeManager`) | **Compiled Live** | Starts timeout on `PostLoginEvent`, delivers challenge on backend connect, blocks chat/commands/server switches while frozen, disconnects on failure/timeout. |
+| **Fabric 1.21.1** (`adapters/fabric-1.21.1/`) | `centralcorp:auth` | `LOGIN` (`ServerLoginNetworking`) | Compiled (Phase 3) | Java 21; async `LoginSynchronizer.waitFor(...)`. |
+| **Fabric 1.20.1** (`adapters/fabric-1.20.1/`) | `centralcorp:auth` | `LOGIN` (`ServerLoginNetworking`) | Compiled (Phase 3) | Java 17; async `LoginSynchronizer.waitFor(...)`. |
+| **NeoForge 1.21.1** (`adapters/neoforge-1.21.1/`) | `centralcorp:auth` | `CONFIGURATION` (`ICustomConfigurationTask`) | Compiled (Phase 3) | Java 21; `RegisterPayloadHandlersEvent` + `RegisterConfigurationTasksEvent`. |
+| **Forge 1.20.1** (`adapters/forge-1.20.1/`) | `centralcorp:auth` | `LOGIN` (`PlayerNegotiationEvent`) | Compiled (Phase 3) | Java 17; `SimpleChannel` async pre-join gate. |
+| **Forge 1.16.5** (`adapters/forge-1.16.5/`) | `centralcorp:auth` | `LOGIN` (`FMLHandshakeHandler` / `SimpleChannel`) | CI-Ready | Java 8; ForgeGradle 5.1; race-free `Hello -> HelloAck -> Challenge -> Response` LOGIN exchange bound per `NetworkManager`. |
+| **Forge 1.12.2** (`adapters/legacy-1.12.2/`) | `cc_auth` | Post-login freeze (`LegacyFreezeManager`) | CI-Ready | Java 8; RetroFuturaGradle 1.4.2; strict event cancellation + position lock + server-tick timeout sweep. |
+| **Forge 1.7.10** (`adapters/legacy-1.7.10/`) | `cc_auth` | Post-login freeze (`LegacyFreezeManager`) | CI-Ready | Java 8; RetroFuturaGradle 1.4.2; `<= 20`-char `FMLProxyPacket` channel; main-thread queue drained on `ServerTickEvent`. |
+
+> **Security Recommendation for Paper Networks:** Because Bukkit/Paper plugins only receive plugin messages after `PlayerJoinEvent`, standalone Paper uses `LegacyFreezeManager` post-login gating. For **true pre-world login gating** (blocking unauthenticated players before any world chunk or entity packet is sent), run the **Velocity plugin** in front of Paper with Velocity modern forwarding enabled.
 
 ## Wire Protocol (`cc-ag-v1`)
 
@@ -26,14 +34,18 @@ Ensures players joining protected Minecraft servers launched from the official *
 
 ## Verification Flow
 
-1. Server generates a 32-byte random hex nonce and sends `CHALLENGE` during `LOGIN` / `CONFIGURATION` phase.
+1. Server generates a 32-byte random hex nonce and sends `CHALLENGE` during `LOGIN` / `CONFIGURATION` (or immediately post-join on legacy/Paper/BungeeCord platforms).
 2. Client loads `ccag-handoff-v1` ticket from `CENTRALCORP_AUTH_TICKET_FILE` (deleting the ephemeral file immediately) or refreshes via loopback IPC (`CENTRALCORP_AUTH_IPC_URL` + `CENTRALCORP_AUTH_IPC_TOKEN`), computes `proof = sha256(nonce + ":" + ticket)`, and sends `RESPONSE`.
-3. Server validates structure & proof, then calls `POST verify_url` with `Authorization: Bearer <server_token>`:
-   - `200 OK`: allows join with canonical UUID & username.
+3. Server validates structure & proof asynchronously off the Netty/server thread, then calls `POST verify_url` with `Authorization: Bearer <server_token>`:
+   - `200 OK`: allows join / unfreezes player with canonical UUID & username.
    - `4xx`: denies immediately (never falls back to offline verification).
    - Network failure / `5xx`: if `allow_offline_fallback=true`, verifies Ed25519 signature locally via `JwksCache` (ETag `If-None-Match` + pinned keys), clock skew, `instance`, username, UUID (required for `microsoft`), optional `min_launcher_version`, optional `ip_hash`, and single-use `ReplayCache`.
 
-## Server Configuration (`config/centralcorp-auth-guard.properties`)
+## Server Configuration (`centralcorp-auth-guard.properties`)
+
+Placed in `config/centralcorp-auth-guard.properties` (Forge/Fabric/NeoForge) or `plugins/centralcorp-auth-guard/` / `plugins/CentralCorpAuthGuard/` (Velocity/Paper/BungeeCord).
+
+### Strict Production Example
 
 ```properties
 mode=STRICT
@@ -41,27 +53,44 @@ instance=survival
 verify_url=https://panel.example.com/utils/auth-guard/verify
 jwks_url=https://panel.example.com/utils/auth-guard/jwks
 server_token=ccag_srv_REPLACE_ME
-min_launcher_version=
+min_launcher_version=2.5.0
 allow_offline_fallback=true
 clock_skew_seconds=5
 connect_timeout_ms=3000
 read_timeout_ms=5000
+auth_timeout_seconds=8
 fail_closed_on_error=true
 # Optional pinned fallback keys:
 # pinned_public_keys.<kid>=<base64url_32byte_ed25519_pubkey>
 ```
 
+### Gradual Rollout / Migration Example
+
+```properties
+mode=PERMISSIVE
+instance=lobby
+verify_url=https://panel.example.com/utils/auth-guard/verify
+jwks_url=https://panel.example.com/utils/auth-guard/jwks
+server_token=ccag_srv_REPLACE_ME
+auth_timeout_seconds=8
+allow_offline_fallback=true
+fail_closed_on_error=false
+```
+
 ## Building & Testing
 
 ```bash
-# Core library + unit tests (Java 8 target, zero runtime dependencies)
-gradle :core:build :adapters:common-adapter:build
+# Default build: core + tests + common-adapter + Velocity, Paper, and BungeeCord plugins
+gradle build
 
-# Individual mod adapters (run inside the adapter directory)
+# Individual standalone mod adapters (run inside the adapter directory)
 cd adapters/fabric-1.21.1 && gradle build
 cd adapters/fabric-1.20.1 && gradle build
 cd adapters/neoforge-1.21.1 && gradle build
 cd adapters/forge-1.20.1 && gradle build
+cd adapters/forge-1.16.5 && gradle build
+cd adapters/legacy-1.12.2 && gradle build
+cd adapters/legacy-1.7.10 && gradle build
 ```
 
 ## License

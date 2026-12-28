@@ -1,0 +1,7 @@
+name: CentralCorpAuthGuard
+version: '1.0.0'
+main: gg.centralcorp.authguard.paper.CentralCorpAuthGuardPaper
+api-version: '1.21'
+author: CentralCorp
+website: https://github.com/CentralCorp/centralcorp-auth-guard
+description: Post-login freeze-and-verify plugin for CentralCorp Auth-Guard v1 (cc-ag-v1). For true pre-world login gating, deploy the Velocity plugin in front of Paper.

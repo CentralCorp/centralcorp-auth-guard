@@ -52,6 +52,7 @@ public final class AuthGuardConfig {
     private final long clockSkewSeconds;
     private final int connectTimeoutMs;
     private final int readTimeoutMs;
+    private final int authTimeoutSeconds;
     private final String kickMessageMissing;
     private final String kickMessageInvalid;
     private final String kickMessageExpired;
@@ -70,6 +71,7 @@ public final class AuthGuardConfig {
         this.clockSkewSeconds = builder.clockSkewSeconds;
         this.connectTimeoutMs = builder.connectTimeoutMs;
         this.readTimeoutMs = builder.readTimeoutMs;
+        this.authTimeoutSeconds = builder.authTimeoutSeconds;
         this.kickMessageMissing = builder.kickMessageMissing;
         this.kickMessageInvalid = builder.kickMessageInvalid;
         this.kickMessageExpired = builder.kickMessageExpired;
@@ -106,6 +108,7 @@ public final class AuthGuardConfig {
         b.clockSkewSeconds(parseLong(props.getProperty("clock_skew_seconds", props.getProperty("clockSkewSeconds")), 5L));
         b.connectTimeoutMs(parseInt(props.getProperty("connect_timeout_ms", props.getProperty("connectTimeoutMs")), 3000));
         b.readTimeoutMs(parseInt(props.getProperty("read_timeout_ms", props.getProperty("readTimeoutMs")), 5000));
+        b.authTimeoutSeconds(parseInt(props.getProperty("auth_timeout_seconds", props.getProperty("authTimeoutSeconds")), 8));
         b.failClosedOnError(parseBool(props.getProperty("fail_closed_on_error", props.getProperty("failClosedOnError")), true));
 
         String kickMissing = props.getProperty("kick_message_missing", props.getProperty("kickMessageMissing"));
@@ -184,6 +187,14 @@ public final class AuthGuardConfig {
             b.readTimeoutMs(readTimeout.intValue());
         }
 
+        Long authTimeout = firstNonNullLong(
+                MiniJson.getLong(map, "auth_timeout_seconds"),
+                MiniJson.getLong(map, "authTimeoutSeconds")
+        );
+        if (authTimeout != null) {
+            b.authTimeoutSeconds(authTimeout.intValue());
+        }
+
         Boolean failClosed = firstNonNullBool(
                 MiniJson.getBoolean(map, "fail_closed_on_error"),
                 MiniJson.getBoolean(map, "failClosedOnError")
@@ -235,6 +246,7 @@ public final class AuthGuardConfig {
                 + "clock_skew_seconds=5\n"
                 + "connect_timeout_ms=3000\n"
                 + "read_timeout_ms=5000\n"
+                + "auth_timeout_seconds=8\n"
                 + "fail_closed_on_error=true\n";
     }
 
@@ -280,6 +292,10 @@ public final class AuthGuardConfig {
 
     public int getReadTimeoutMs() {
         return readTimeoutMs;
+    }
+
+    public int getAuthTimeoutSeconds() {
+        return authTimeoutSeconds;
     }
 
     public String getKickMessageMissing() {
@@ -374,6 +390,7 @@ public final class AuthGuardConfig {
         private long clockSkewSeconds = 5L;
         private int connectTimeoutMs = 3000;
         private int readTimeoutMs = 5000;
+        private int authTimeoutSeconds = 8;
         private String kickMessageMissing = "Please launch the game using the official CentralCorp Launcher.";
         private String kickMessageInvalid = "Authentication ticket rejected by CentralCorp Auth-Guard.";
         private String kickMessageExpired = "Your CentralCorp authentication ticket has expired. Please relaunch or reconnect.";
@@ -442,6 +459,11 @@ public final class AuthGuardConfig {
 
         public Builder readTimeoutMs(int readTimeoutMs) {
             this.readTimeoutMs = Math.max(100, readTimeoutMs);
+            return this;
+        }
+
+        public Builder authTimeoutSeconds(int authTimeoutSeconds) {
+            this.authTimeoutSeconds = Math.max(1, authTimeoutSeconds);
             return this;
         }
 

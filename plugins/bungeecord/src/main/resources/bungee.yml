@@ -1,0 +1,5 @@
+name: CentralCorpAuthGuard
+version: '1.0.0'
+main: gg.centralcorp.authguard.bungeecord.CentralCorpAuthGuardBungee
+author: CentralCorp
+description: BungeeCord Auth-Guard v1 (cc-ag-v1) verification plugin.
