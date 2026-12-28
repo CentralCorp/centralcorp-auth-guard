@@ -1,0 +1,28 @@
+# Gradle
+.gradle/
+build/
+**/build/
+!**/.gradle/wrapper/gradle-wrapper.jar
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# Minecraft dev runs
+run/
+**/run/
+.fabric/
+**/.fabric/
+
+# Secrets / local config
+*.properties.local
+auth-guard.properties
+.cc_auth_ticket_*.tmp
+
+# OS
+.DS_Store
+Thumbs.db

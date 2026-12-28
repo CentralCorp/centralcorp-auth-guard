@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  core:
+    name: Core (Java 8 target + JUnit 5)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+      - name: Build and test core + common-adapter
+        run: gradle :core:build :adapters:common-adapter:build --no-daemon
+
+  fabric-1_21_1:
+    name: Adapter Fabric 1.21.1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+      - name: Build Fabric 1.21.1 adapter
+        working-directory: adapters/fabric-1.21.1
+        run: gradle build --no-daemon
+
+  fabric-1_20_1:
+    name: Adapter Fabric 1.20.1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+      - name: Build Fabric 1.20.1 adapter
+        working-directory: adapters/fabric-1.20.1
+        run: gradle build --no-daemon
+
+  neoforge-1_21_1:
+    name: Adapter NeoForge 1.21.1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+      - name: Build NeoForge 1.21.1 adapter
+        working-directory: adapters/neoforge-1.21.1
+        run: gradle build --no-daemon
+
+  forge-1_20_1:
+    name: Adapter Forge 1.20.1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+      - name: Build Forge 1.20.1 adapter
+        working-directory: adapters/forge-1.20.1
+        run: gradle build --no-daemon
