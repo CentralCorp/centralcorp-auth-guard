@@ -6,11 +6,14 @@ import gg.centralcorp.authguard.core.AuthProtocol;
 import gg.centralcorp.authguard.core.LegacyFreezeManager;
 import gg.centralcorp.authguard.core.ServerAuthVerifier;
 import gg.centralcorp.authguard.core.VerificationResult;
-import io.papermc.paper.event.player.AsyncChatEvent;
-import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Server;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
+import org.bukkit.event.Event;
+import org.bukkit.event.EventException;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -18,9 +21,9 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
-import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
@@ -28,13 +31,20 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.EventExecutor;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -42,14 +52,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 
 /**
- * Paper 1.21+ plugin for CentralCorp Auth-Guard v1 ({@code cc-ag-v1}).
+ * Universal Bukkit / Spigot / Paper plugin (1.7.10 through 26.x, Java 8+) for
+ * CentralCorp Auth-Guard v1 ({@code cc-ag-v1}).
  *
- * <p>Uses post-login {@link LegacyFreezeManager} gating on channel {@code centralcorp:auth}:
- * players are blinded, made invulnerable, and frozen from movement/chat/commands/world/inventory
- * interactions until their {@code ccag1} ticket verifies asynchronously via
- * {@link ServerAuthVerifier} or until {@code auth_timeout_seconds} (default 8s) elapses.
+ * <p>Uses post-login {@link LegacyFreezeManager} gating with automatic plugin-channel selection:
+ * {@code centralcorp:auth} on 1.13+ servers and {@code cc_auth} on 1.7.10-1.12.2 servers.
+ * Players are blinded, made invulnerable (when supported), and frozen from movement, chat,
+ * commands, world, and inventory interactions until their {@code ccag1} ticket verifies
+ * asynchronously via {@link ServerAuthVerifier} or until {@code auth_timeout_seconds} elapses.
  *
- * <p>Note: For true pre-world login gating on Paper networks, prefer running the Velocity plugin.
+ * <p>Note: For true pre-world login gating on 1.13+ Paper networks, prefer running the Velocity plugin.
  */
 public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Listener, PluginMessageListener {
 
@@ -62,9 +74,19 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
     private ServerAuthVerifier verifier;
     private ExecutorService executor;
     private BukkitTask timeoutTask;
+    private String activeChannel = AuthProtocol.CHANNEL_MODERN;
+
+    // Reflection helpers for cross-version compatibility (1.7.10 through 26.x)
+    private Method getOnlinePlayersMethod;
+    private Method isInvulnerableMethod;
+    private Method setInvulnerableMethod;
+    private Constructor<PotionEffect> potionEffectCtor6;
+    private Constructor<PotionEffect> potionEffectCtor5;
 
     @Override
     public void onEnable() {
+        initCompatHelpers();
+
         this.verifier = AdapterBootstrap.createVerifier(
                 getDataFolder().toPath(),
                 msg -> getLogger().info(msg),
@@ -72,9 +94,9 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
         );
         this.executor = AdapterBootstrap.createVerificationExecutor(4);
 
-        getServer().getMessenger().registerOutgoingPluginChannel(this, AuthProtocol.CHANNEL_MODERN);
-        getServer().getMessenger().registerIncomingPluginChannel(this, AuthProtocol.CHANNEL_MODERN, this);
+        this.activeChannel = registerCompatibleChannel();
         getServer().getPluginManager().registerEvents(this, this);
+        registerPickupListener();
 
         this.timeoutTask = getServer().getScheduler().runTaskTimer(
                 this,
@@ -83,9 +105,10 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
                 TIMEOUT_SWEEP_PERIOD_TICKS
         );
 
-        getLogger().info("[CentralCorp Auth-Guard] Paper plugin enabled on "
-                + AuthProtocol.CHANNEL_MODERN
-                + " (mode=" + verifier.getConfig().getMode()
+        getLogger().info("[CentralCorp Auth-Guard] Paper/Spigot plugin enabled on "
+                + activeChannel
+                + " (mc=" + Bukkit.getBukkitVersion()
+                + ", mode=" + verifier.getConfig().getMode()
                 + ", authTimeoutSeconds=" + verifier.getConfig().getAuthTimeoutSeconds() + ").");
     }
 
@@ -95,10 +118,14 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
             timeoutTask.cancel();
             timeoutTask = null;
         }
-        getServer().getMessenger().unregisterIncomingPluginChannel(this, AuthProtocol.CHANNEL_MODERN, this);
-        getServer().getMessenger().unregisterOutgoingPluginChannel(this, AuthProtocol.CHANNEL_MODERN);
+        try {
+            getServer().getMessenger().unregisterIncomingPluginChannel(this, activeChannel, this);
+            getServer().getMessenger().unregisterOutgoingPluginChannel(this, activeChannel);
+        } catch (Exception ignored) {
+            // Best-effort cleanup across legacy versions
+        }
 
-        for (Player player : getServer().getOnlinePlayers()) {
+        for (Player player : getOnlinePlayersCompat()) {
             if (freezeManager.isFrozen(player.getUniqueId())) {
                 restorePlayerState(player);
             }
@@ -110,6 +137,152 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
         }
     }
 
+    private void initCompatHelpers() {
+        try {
+            getOnlinePlayersMethod = Server.class.getMethod("getOnlinePlayers");
+        } catch (Exception ignored) {
+            getOnlinePlayersMethod = null;
+        }
+        try {
+            isInvulnerableMethod = Entity.class.getMethod("isInvulnerable");
+            setInvulnerableMethod = Entity.class.getMethod("setInvulnerable", boolean.class);
+        } catch (Exception ignored) {
+            isInvulnerableMethod = null;
+            setInvulnerableMethod = null;
+        }
+        try {
+            potionEffectCtor6 = PotionEffect.class.getConstructor(
+                    PotionEffectType.class, int.class, int.class, boolean.class, boolean.class, boolean.class);
+        } catch (Exception ignored) {
+            potionEffectCtor6 = null;
+        }
+        try {
+            potionEffectCtor5 = PotionEffect.class.getConstructor(
+                    PotionEffectType.class, int.class, int.class, boolean.class, boolean.class);
+        } catch (Exception ignored) {
+            potionEffectCtor5 = null;
+        }
+    }
+
+    private String registerCompatibleChannel() {
+        boolean isLegacyMc = isPre113Server(Bukkit.getBukkitVersion());
+        String preferred = isLegacyMc ? AuthProtocol.CHANNEL_LEGACY : AuthProtocol.CHANNEL_MODERN;
+        String fallback = isLegacyMc ? AuthProtocol.CHANNEL_MODERN : AuthProtocol.CHANNEL_LEGACY;
+
+        if (tryRegisterChannel(preferred)) {
+            return preferred;
+        }
+        if (tryRegisterChannel(fallback)) {
+            return fallback;
+        }
+        throw new IllegalStateException("Could not register either Auth-Guard plugin channel ("
+                + preferred + " or " + fallback + ")");
+    }
+
+    private boolean tryRegisterChannel(String channel) {
+        try {
+            getServer().getMessenger().registerOutgoingPluginChannel(this, channel);
+            getServer().getMessenger().registerIncomingPluginChannel(this, channel, this);
+            return true;
+        } catch (IllegalArgumentException e) {
+            try {
+                getServer().getMessenger().unregisterOutgoingPluginChannel(this, channel);
+            } catch (Exception ignored) {
+                // Ignore cleanup failure
+            }
+            return false;
+        }
+    }
+
+    /**
+     * Returns true for Minecraft 1.7.x - 1.12.x where namespaced {@code :} plugin channels
+     * are rejected by the protocol.
+     */
+    static boolean isPre113Server(String bukkitVersion) {
+        if (bukkitVersion == null) {
+            return false;
+        }
+        try {
+            String core = bukkitVersion.split("-", 2)[0];
+            String[] parts = core.split("\\.");
+            int major = Integer.parseInt(parts[0]);
+            if (major >= 2) {
+                return false; // 26.x+
+            }
+            int minor = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
+            return major == 1 && minor < 13;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void registerPickupListener() {
+        // 1.12+ uses EntityPickupItemEvent; 1.7.10-1.11.2 uses PlayerPickupItemEvent.
+        String[] candidates = new String[] {
+                "org.bukkit.event.entity.EntityPickupItemEvent",
+                "org.bukkit.event.player.PlayerPickupItemEvent"
+        };
+        for (String className : candidates) {
+            try {
+                Class<?> raw = Class.forName(className);
+                if (!Event.class.isAssignableFrom(raw)) {
+                    continue;
+                }
+                Class<? extends Event> eventClass = (Class<? extends Event>) raw;
+                final Method actorGetter = "org.bukkit.event.entity.EntityPickupItemEvent".equals(className)
+                        ? raw.getMethod("getEntity")
+                        : raw.getMethod("getPlayer");
+                getServer().getPluginManager().registerEvent(
+                        eventClass,
+                        this,
+                        EventPriority.LOWEST,
+                        new EventExecutor() {
+                            @Override
+                            public void execute(Listener listener, Event event) throws EventException {
+                                if (!eventClass.isInstance(event) || !(event instanceof Cancellable)) {
+                                    return;
+                                }
+                                try {
+                                    Object actor = actorGetter.invoke(event);
+                                    if (actor instanceof Entity && isFrozen((Entity) actor)) {
+                                        ((Cancellable) event).setCancelled(true);
+                                    }
+                                } catch (Exception e) {
+                                    throw new EventException(e);
+                                }
+                            }
+                        },
+                        this,
+                        true
+                );
+                return;
+            } catch (ClassNotFoundException ignored) {
+                // Try legacy fallback
+            } catch (Exception e) {
+                getLogger().warning("[CentralCorp Auth-Guard] Could not hook pickup event " + className + ": " + e.getMessage());
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Collection<Player> getOnlinePlayersCompat() {
+        if (getOnlinePlayersMethod != null) {
+            try {
+                Object res = getOnlinePlayersMethod.invoke(getServer());
+                if (res instanceof Collection) {
+                    return new ArrayList<Player>((Collection<? extends Player>) res);
+                }
+                if (res instanceof Player[]) {
+                    return Arrays.asList((Player[]) res);
+                }
+            } catch (Exception ignored) {
+                // Fall through
+            }
+        }
+        return Collections.emptyList();
+    }
+
     @EventHandler(priority = EventPriority.LOWEST)
     public void onPlayerJoin(PlayerJoinEvent event) {
         AuthGuardConfig cfg = verifier.getConfig();
@@ -117,8 +290,8 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
             return;
         }
 
-        Player player = event.getPlayer();
-        UUID uuid = player.getUniqueId();
+        final Player player = event.getPlayer();
+        final UUID uuid = player.getUniqueId();
         AuthProtocol.Challenge challenge = verifier.createChallenge();
         long timeoutMs = cfg.getAuthTimeoutSeconds() * 1000L;
         freezeManager.beginPending(uuid, player.getName(), challenge, timeoutMs, System.currentTimeMillis());
@@ -130,11 +303,14 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
                 challenge.getServerId(),
                 challenge.getMode()
         );
-        getServer().getScheduler().runTaskLater(this, () -> {
-            if (!player.isOnline() || !freezeManager.isFrozen(uuid)) {
-                return;
+        getServer().getScheduler().runTaskLater(this, new Runnable() {
+            @Override
+            public void run() {
+                if (!player.isOnline() || !freezeManager.isFrozen(uuid)) {
+                    return;
+                }
+                player.sendPluginMessage(CentralCorpAuthGuardPaper.this, activeChannel, challengeBytes);
             }
-            player.sendPluginMessage(this, AuthProtocol.CHANNEL_MODERN, challengeBytes);
         }, CHALLENGE_DELAY_TICKS);
     }
 
@@ -151,8 +327,8 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
     }
 
     @Override
-    public void onPluginMessageReceived(String channel, Player player, byte[] message) {
-        if (!AuthProtocol.CHANNEL_MODERN.equals(channel) || player == null) {
+    public void onPluginMessageReceived(String channel, final Player player, byte[] message) {
+        if (!activeChannel.equals(channel) || player == null) {
             return;
         }
         UUID uuid = player.getUniqueId();
@@ -162,7 +338,7 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
         }
 
         AuthGuardConfig cfg = verifier.getConfig();
-        AuthProtocol.Response response;
+        final AuthProtocol.Response response;
         try {
             response = AuthProtocol.decodeResponse(message);
         } catch (IllegalArgumentException e) {
@@ -176,9 +352,17 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
         final String playerIp = extractIp(player.getAddress());
         final AuthProtocol.Challenge challenge = pending.getChallenge();
 
-        executor.execute(() -> {
-            VerificationResult result = verifier.verifyResponse(challenge, username, claimedUuid, playerIp, response);
-            getServer().getScheduler().runTask(this, () -> finishVerification(player, result));
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                final VerificationResult result = verifier.verifyResponse(challenge, username, claimedUuid, playerIp, response);
+                getServer().getScheduler().runTask(CentralCorpAuthGuardPaper.this, new Runnable() {
+                    @Override
+                    public void run() {
+                        finishVerification(player, result);
+                    }
+                });
+            }
         });
     }
 
@@ -196,7 +380,7 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
                 );
         byte[] resultPacket = AuthProtocol.encodeResult(result.isOk(), result.getCode(), wireMessage);
         try {
-            player.sendPluginMessage(this, AuthProtocol.CHANNEL_MODERN, resultPacket);
+            player.sendPluginMessage(this, activeChannel, resultPacket);
         } catch (Exception ignored) {
             // Player channel may already be closing
         }
@@ -244,26 +428,63 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
         getLogger().warning("[CentralCorp Auth-Guard] Denied '" + player.getName()
                 + "' (code=" + code + ", reason='" + reason + "').");
         if (player.isOnline()) {
-            player.kick(Component.text(reason));
+            player.kickPlayer(reason);
         }
     }
 
     private void applyFreezeEffects(Player player, int authTimeoutSeconds) {
         UUID uuid = player.getUniqueId();
-        if (player.isInvulnerable()) {
+        if (isInvulnerableCompat(player)) {
             previouslyInvulnerable.add(uuid);
         } else {
             previouslyInvulnerable.remove(uuid);
         }
-        player.setInvulnerable(true);
+        setInvulnerableCompat(player, true);
         int durationTicks = Math.max(40, (authTimeoutSeconds + 5) * 20);
-        player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, durationTicks, 1, false, false, false));
+        player.addPotionEffect(createBlindnessEffect(durationTicks));
+    }
+
+    private PotionEffect createBlindnessEffect(int durationTicks) {
+        try {
+            if (potionEffectCtor6 != null) {
+                return potionEffectCtor6.newInstance(PotionEffectType.BLINDNESS, durationTicks, 1, false, false, false);
+            }
+            if (potionEffectCtor5 != null) {
+                return potionEffectCtor5.newInstance(PotionEffectType.BLINDNESS, durationTicks, 1, false, false);
+            }
+        } catch (Exception ignored) {
+            // Fall through to 3-arg constructor (1.7.10+)
+        }
+        return new PotionEffect(PotionEffectType.BLINDNESS, durationTicks, 1);
+    }
+
+    private boolean isInvulnerableCompat(Player player) {
+        if (isInvulnerableMethod == null) {
+            return false;
+        }
+        try {
+            Object v = isInvulnerableMethod.invoke(player);
+            return Boolean.TRUE.equals(v);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void setInvulnerableCompat(Player player, boolean value) {
+        if (setInvulnerableMethod == null) {
+            return;
+        }
+        try {
+            setInvulnerableMethod.invoke(player, Boolean.valueOf(value));
+        } catch (Exception ignored) {
+            // No-op on 1.7.10-1.8.8 (EntityDamageEvent listener cancels damage)
+        }
     }
 
     private void restorePlayerState(Player player) {
         UUID uuid = player.getUniqueId();
         boolean wasInvuln = previouslyInvulnerable.remove(uuid);
-        player.setInvulnerable(wasInvuln);
+        setInvulnerableCompat(player, wasInvuln);
         player.removePotionEffect(PotionEffectType.BLINDNESS);
     }
 
@@ -291,7 +512,7 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
-    public void onChat(AsyncChatEvent event) {
+    public void onChat(AsyncPlayerChatEvent event) {
         if (isFrozen(event.getPlayer())) {
             event.setCancelled(true);
         }
@@ -349,13 +570,6 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onDrop(PlayerDropItemEvent event) {
         if (isFrozen(event.getPlayer())) {
-            event.setCancelled(true);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
-    public void onPickup(EntityPickupItemEvent event) {
-        if (isFrozen(event.getEntity())) {
             event.setCancelled(true);
         }
     }

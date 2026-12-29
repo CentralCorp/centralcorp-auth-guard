@@ -9,7 +9,7 @@ java {
 }
 
 tasks.withType<JavaCompile>().configureEach {
-    options.release.set(21)
+    options.release.set(8)
     options.encoding = "UTF-8"
 }
 
@@ -31,7 +31,7 @@ dependencies {
     bundle(project(":core"))
     bundle(project(":adapters:common-adapter"))
 
-    compileOnly("io.papermc.paper:paper-api:1.21.1-R0.1-SNAPSHOT")
+    compileOnly("org.spigotmc:spigot-api:1.8.8-R0.1-SNAPSHOT")
 }
 
 tasks.jar {

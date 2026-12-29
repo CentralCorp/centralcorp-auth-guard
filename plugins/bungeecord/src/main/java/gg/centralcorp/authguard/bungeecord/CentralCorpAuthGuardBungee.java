@@ -28,20 +28,24 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * BungeeCord plugin for CentralCorp Auth-Guard v1 ({@code cc-ag-v1}).
+ * Universal BungeeCord / Waterfall plugin (1.7.10 through 26.x, Java 8+) for
+ * CentralCorp Auth-Guard v1 ({@code cc-ag-v1}).
  *
- * <p>Starts a {@link LegacyFreezeManager} pending session on {@link PostLoginEvent}, blocks chat,
- * commands, and non-initial server transfers while unauthenticated, sends {@code CHALLENGE} on
- * {@code centralcorp:auth} once the player enters a backend connection, verifies {@code RESPONSE}
- * asynchronously via {@link ServerAuthVerifier}, and disconnects on failure or timeout.
+ * <p>Automatically selects {@code cc_auth} for Minecraft 1.7.x-1.12.2 clients
+ * (protocol &lt; 393) and {@code centralcorp:auth} for Minecraft 1.13+ clients (protocol &gt;= 393).
  */
 public final class CentralCorpAuthGuardBungee extends Plugin implements Listener {
+
+    /** Minecraft 1.13 protocol version (first version requiring namespaced plugin channels). */
+    private static final int PROTOCOL_1_13 = 393;
 
     private final LegacyFreezeManager freezeManager = new LegacyFreezeManager();
 
     private ServerAuthVerifier verifier;
     private ExecutorService executor;
     private ScheduledTask timeoutTask;
+    private boolean modernRegistered;
+    private boolean legacyRegistered;
 
     @Override
     public void onEnable() {
@@ -52,7 +56,8 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
         );
         this.executor = AdapterBootstrap.createVerificationExecutor(4);
 
-        getProxy().registerChannel(AuthProtocol.CHANNEL_MODERN);
+        this.modernRegistered = tryRegisterChannel(AuthProtocol.CHANNEL_MODERN);
+        this.legacyRegistered = tryRegisterChannel(AuthProtocol.CHANNEL_LEGACY);
         getProxy().getPluginManager().registerListener(this, this);
 
         this.timeoutTask = getProxy().getScheduler().schedule(
@@ -63,9 +68,10 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
                 TimeUnit.SECONDS
         );
 
-        getLogger().info("[CentralCorp Auth-Guard] BungeeCord plugin enabled on "
-                + AuthProtocol.CHANNEL_MODERN
-                + " (mode=" + verifier.getConfig().getMode()
+        getLogger().info("[CentralCorp Auth-Guard] BungeeCord plugin enabled (modern="
+                + modernRegistered + " [" + AuthProtocol.CHANNEL_MODERN + "]"
+                + ", legacy=" + legacyRegistered + " [" + AuthProtocol.CHANNEL_LEGACY + "]"
+                + ", mode=" + verifier.getConfig().getMode()
                 + ", authTimeoutSeconds=" + verifier.getConfig().getAuthTimeoutSeconds() + ").");
     }
 
@@ -75,11 +81,56 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
             timeoutTask.cancel();
             timeoutTask = null;
         }
-        getProxy().unregisterChannel(AuthProtocol.CHANNEL_MODERN);
+        if (modernRegistered) {
+            try {
+                getProxy().unregisterChannel(AuthProtocol.CHANNEL_MODERN);
+            } catch (Exception ignored) {
+                // Ignore
+            }
+        }
+        if (legacyRegistered) {
+            try {
+                getProxy().unregisterChannel(AuthProtocol.CHANNEL_LEGACY);
+            } catch (Exception ignored) {
+                // Ignore
+            }
+        }
         freezeManager.clear();
         if (executor != null) {
             executor.shutdownNow();
         }
+    }
+
+    private boolean tryRegisterChannel(String channel) {
+        try {
+            getProxy().registerChannel(channel);
+            return true;
+        } catch (Exception e) {
+            getLogger().warning("[CentralCorp Auth-Guard] Could not register channel '" + channel + "': " + e.getMessage());
+            return false;
+        }
+    }
+
+    private String channelForPlayer(ProxiedPlayer player) {
+        int proto = PROTOCOL_1_13;
+        try {
+            if (player.getPendingConnection() != null) {
+                proto = player.getPendingConnection().getVersion();
+            }
+        } catch (Exception ignored) {
+            proto = PROTOCOL_1_13;
+        }
+        if (proto < PROTOCOL_1_13 && legacyRegistered) {
+            return AuthProtocol.CHANNEL_LEGACY;
+        }
+        if (modernRegistered) {
+            return AuthProtocol.CHANNEL_MODERN;
+        }
+        return AuthProtocol.CHANNEL_LEGACY;
+    }
+
+    private boolean isAuthChannel(String tag) {
+        return AuthProtocol.CHANNEL_MODERN.equals(tag) || AuthProtocol.CHANNEL_LEGACY.equals(tag);
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -96,23 +147,27 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onServerConnected(ServerConnectedEvent event) {
-        ProxiedPlayer player = event.getPlayer();
-        UUID uuid = player.getUniqueId();
+        final ProxiedPlayer player = event.getPlayer();
+        final UUID uuid = player.getUniqueId();
         LegacyFreezeManager.PendingAuthState pending = freezeManager.getPending(uuid);
         if (pending == null) {
             return;
         }
+        final String channel = channelForPlayer(player);
         AuthProtocol.Challenge challenge = pending.getChallenge();
-        byte[] challengeBytes = AuthProtocol.encodeChallenge(
+        final byte[] challengeBytes = AuthProtocol.encodeChallenge(
                 challenge.getNonceHex(),
                 challenge.getServerId(),
                 challenge.getMode()
         );
-        getProxy().getScheduler().schedule(this, () -> {
-            if (!player.isConnected() || !freezeManager.isFrozen(uuid)) {
-                return;
+        getProxy().getScheduler().schedule(this, new Runnable() {
+            @Override
+            public void run() {
+                if (!player.isConnected() || !freezeManager.isFrozen(uuid)) {
+                    return;
+                }
+                player.sendData(channel, challengeBytes);
             }
-            player.sendData(AuthProtocol.CHANNEL_MODERN, challengeBytes);
         }, 500L, TimeUnit.MILLISECONDS);
     }
 
@@ -122,8 +177,8 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
         if (player == null || !freezeManager.isFrozen(player.getUniqueId())) {
             return;
         }
-        // Allow initial backend join (required to deliver PLAY-state plugin messages); block switching.
-        if (event.getReason() != ServerConnectEvent.Reason.JOIN_PROXY) {
+        // Allow initial backend join (player.getServer() == null); block switching while unauthenticated.
+        if (player.getServer() != null) {
             event.setCancelled(true);
         }
     }
@@ -141,13 +196,14 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
 
     @EventHandler
     public void onPluginMessage(PluginMessageEvent event) {
-        if (!AuthProtocol.CHANNEL_MODERN.equals(event.getTag())) {
+        final String tag = event.getTag();
+        if (!isAuthChannel(tag)) {
             return;
         }
         if (!(event.getSender() instanceof ProxiedPlayer)) {
             return;
         }
-        ProxiedPlayer player = (ProxiedPlayer) event.getSender();
+        final ProxiedPlayer player = (ProxiedPlayer) event.getSender();
         UUID uuid = player.getUniqueId();
         LegacyFreezeManager.PendingAuthState pending = freezeManager.getPending(uuid);
         if (pending == null) {
@@ -158,23 +214,27 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
         event.setCancelled(true);
 
         AuthGuardConfig cfg = verifier.getConfig();
-        AuthProtocol.Response response;
+        final AuthProtocol.Response response;
         try {
             response = AuthProtocol.decodeResponse(event.getData());
         } catch (IllegalArgumentException e) {
             getLogger().warning("[CentralCorp Auth-Guard] Malformed response from '" + player.getName() + "': " + e.getMessage());
-            finishVerification(player, VerificationResult.deny("malformed_packet", cfg.formatKickMessage("malformed_packet", player.getName())));
+            finishVerification(player, tag, VerificationResult.deny("malformed_packet", cfg.formatKickMessage("malformed_packet", player.getName())));
             return;
         }
 
         final String username = player.getName();
         final String claimedUuid = uuid.toString();
-        final String playerIp = extractIp(player.getSocketAddress());
+        @SuppressWarnings("deprecation")
+        final String playerIp = extractIp(player.getAddress());
         final AuthProtocol.Challenge challenge = pending.getChallenge();
 
-        executor.execute(() -> {
-            VerificationResult result = verifier.verifyResponse(challenge, username, claimedUuid, playerIp, response);
-            finishVerification(player, result);
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                VerificationResult result = verifier.verifyResponse(challenge, username, claimedUuid, playerIp, response);
+                finishVerification(player, tag, result);
+            }
         });
     }
 
@@ -185,7 +245,7 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
         }
     }
 
-    private void finishVerification(ProxiedPlayer player, VerificationResult result) {
+    private void finishVerification(ProxiedPlayer player, String channel, VerificationResult result) {
         UUID uuid = player.getUniqueId();
         if (!player.isConnected() || !freezeManager.isFrozen(uuid)) {
             return;
@@ -199,7 +259,7 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
                 );
         byte[] resultPacket = AuthProtocol.encodeResult(result.isOk(), result.getCode(), wireMessage);
         try {
-            player.sendData(AuthProtocol.CHANNEL_MODERN, resultPacket);
+            player.sendData(channel, resultPacket);
         } catch (Exception ignored) {
             // Connection may already be closing
         }
