@@ -133,10 +133,12 @@ public final class CentralCorpAuthGuardForge {
         }
         UUID playerUuid = player.getUUID();
         onlinePlayers.put(playerUuid, player);
-        freezeManager.freeze(playerUuid, System.currentTimeMillis());
-
         AuthProtocol.Challenge challenge = verifier.createChallenge();
         pendingChallenges.put(playerUuid, challenge);
+        long timeoutMs = Math.max(1L, cfg.getAuthTimeoutSeconds()) * 1000L;
+        String loginName = (player.getGameProfile() != null && player.getGameProfile().getName() != null)
+                ? player.getGameProfile().getName() : "";
+        freezeManager.beginPending(playerUuid, loginName, challenge, timeoutMs, System.currentTimeMillis());
         byte[] encoded = AuthProtocol.encodeChallenge(
                 challenge.getNonceHex(),
                 challenge.getServerId(),
@@ -186,7 +188,7 @@ public final class CentralCorpAuthGuardForge {
             }
             srv.execute(() -> {
                 if (result.isOk()) {
-                    freezeManager.unfreeze(playerUuid);
+                    freezeManager.markAuthenticated(playerUuid);
                     LOGGER.info("[CentralCorp Auth-Guard] Verified '{}' (code={}, offline={}).",
                             username, result.getCode(), result.isOfflineVerified());
                 } else {
@@ -206,7 +208,7 @@ public final class CentralCorpAuthGuardForge {
             return;
         }
         long timeoutMs = Math.max(1L, cfg.getAuthTimeoutSeconds()) * 1000L;
-        List<UUID> timedOut = freezeManager.findTimedOut(System.currentTimeMillis(), timeoutMs);
+        List<UUID> timedOut = freezeManager.findTimedOut(System.currentTimeMillis());
         if (timedOut.isEmpty()) {
             return;
         }

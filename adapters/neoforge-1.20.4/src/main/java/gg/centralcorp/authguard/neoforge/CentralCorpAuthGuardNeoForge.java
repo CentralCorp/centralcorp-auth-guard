@@ -6,6 +6,7 @@ import gg.centralcorp.authguard.core.AuthGuardConfig;
 import gg.centralcorp.authguard.core.AuthProtocol;
 import gg.centralcorp.authguard.core.ServerAuthVerifier;
 import gg.centralcorp.authguard.core.VerificationResult;
+import io.netty.channel.Channel;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -46,7 +47,7 @@ public final class CentralCorpAuthGuardNeoForge {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("CentralCorpAuthGuard");
 
-    private final Map<Object, AuthProtocol.Challenge> pendingChallenges =
+    private final Map<Channel, PendingCfg> pendingByChannel =
             Collections.synchronizedMap(new WeakHashMap<>());
 
     private final ServerAuthVerifier verifier;
@@ -97,39 +98,39 @@ public final class CentralCorpAuthGuardNeoForge {
             return;
         }
 
-        String username = "";
-        String uuid = null;
-        if (context.listener() instanceof ServerConfigurationPacketListenerImpl cfgListener) {
-            GameProfile profile = cfgListener.getOwner();
-            if (profile != null) {
-                username = profile.getName() != null ? profile.getName() : "";
-                uuid = profile.getId() != null ? profile.getId().toString() : null;
+        Channel nettyChannel = context.channelHandlerContext().channel();
+        PendingCfg pending = pendingByChannel.remove(nettyChannel);
+        if (pending == null) {
+            if (cfg.getMode() == AuthGuardConfig.Mode.PERMISSIVE) {
+                context.taskCompletedHandler().onTaskCompleted(TASK_TYPE);
             }
+            return;
         }
 
-        AuthProtocol.Challenge challenge = pendingChallenges.remove(context.connection());
         AuthProtocol.Response response;
         try {
             response = AuthProtocol.decodeResponse(payload.data());
         } catch (IllegalArgumentException e) {
-            LOGGER.warn("[CentralCorp Auth-Guard] Malformed NeoForge response payload from '{}': {}", username, e.getMessage());
-            safeDisconnect(context.listener(), username, "malformed_packet", cfg.formatKickMessage("malformed_packet", username));
+            LOGGER.warn("[CentralCorp Auth-Guard] Malformed NeoForge response payload from '{}': {}", pending.username, e.getMessage());
+            safeDisconnect(pending.listener, pending.username, "malformed_packet", cfg.formatKickMessage("malformed_packet", pending.username));
             return;
         }
 
-        String playerIp = extractIp(context.connection().getRemoteAddress());
-        final String finalUsername = username;
-        final String finalUuid = uuid;
-
         CompletableFuture.runAsync(() -> {
-            VerificationResult result = verifier.verifyResponse(challenge, finalUsername, finalUuid, playerIp, response);
+            VerificationResult result = verifier.verifyResponse(
+                    pending.challenge,
+                    pending.username,
+                    pending.uuid,
+                    pending.playerIp,
+                    response
+            );
             context.workHandler().execute(() -> {
                 if (result.isOk()) {
                     LOGGER.info("[CentralCorp Auth-Guard] Verified '{}' (code={}, offline={}).",
-                            finalUsername, result.getCode(), result.isOfflineVerified());
+                            pending.username, result.getCode(), result.isOfflineVerified());
                     context.taskCompletedHandler().onTaskCompleted(TASK_TYPE);
                 } else {
-                    safeDisconnect(context.listener(), finalUsername, result.getCode(), result.getMessage());
+                    safeDisconnect(pending.listener, pending.username, result.getCode(), result.getMessage());
                 }
             });
         }, executor);
@@ -151,6 +152,22 @@ public final class CentralCorpAuthGuardNeoForge {
         return null;
     }
 
+    private static final class PendingCfg {
+        final AuthProtocol.Challenge challenge;
+        final ServerConfigurationPacketListener listener;
+        final String username;
+        final String uuid;
+        final String playerIp;
+
+        PendingCfg(AuthProtocol.Challenge challenge, ServerConfigurationPacketListener listener, String username, String uuid, String playerIp) {
+            this.challenge = challenge;
+            this.listener = listener;
+            this.username = username;
+            this.uuid = uuid;
+            this.playerIp = playerIp;
+        }
+    }
+
     private final class AuthGuardConfigurationTask implements net.neoforged.neoforge.network.configuration.ICustomConfigurationTask {
         private final ServerConfigurationPacketListener listener;
 
@@ -161,25 +178,34 @@ public final class CentralCorpAuthGuardNeoForge {
         @Override
         public void run(Consumer<CustomPacketPayload> sender) {
             AuthGuardConfig cfg = verifier.getConfig();
+            String username = "";
+            String uuid = null;
+            if (listener instanceof ServerConfigurationPacketListenerImpl cfgListener) {
+                GameProfile profile = cfgListener.getOwner();
+                if (profile != null) {
+                    username = profile.getName() != null ? profile.getName() : "";
+                    uuid = profile.getId() != null ? profile.getId().toString() : null;
+                }
+            }
+
             if (!listener.isConnected(CHANNEL)) {
                 if (cfg.getMode() == AuthGuardConfig.Mode.PERMISSIVE) {
                     LOGGER.info("[CentralCorp Auth-Guard] Allowing client without Auth-Guard channel (PERMISSIVE).");
-                    listener.onTaskCompleted(TASK_TYPE);
-                    return;
-                }
-                String username = "";
-                if (listener instanceof ServerConfigurationPacketListenerImpl cfgListener) {
-                    GameProfile profile = cfgListener.getOwner();
-                    if (profile != null && profile.getName() != null) {
-                        username = profile.getName();
+                    if (listener instanceof ServerConfigurationPacketListenerImpl cfgListener) {
+                        cfgListener.finishCurrentTask(TASK_TYPE);
                     }
+                    return;
                 }
                 safeDisconnect(listener, username, "missing_ticket", cfg.formatKickMessage("missing_ticket", username));
                 return;
             }
 
             AuthProtocol.Challenge challenge = verifier.createChallenge();
-            pendingChallenges.put(listener.getConnection(), challenge);
+            String playerIp = extractIp(listener.getConnection().getRemoteAddress());
+            pendingByChannel.put(
+                    listener.getConnection().channel(),
+                    new PendingCfg(challenge, listener, username, uuid, playerIp)
+            );
             byte[] encoded = AuthProtocol.encodeChallenge(
                     challenge.getNonceHex(),
                     challenge.getServerId(),

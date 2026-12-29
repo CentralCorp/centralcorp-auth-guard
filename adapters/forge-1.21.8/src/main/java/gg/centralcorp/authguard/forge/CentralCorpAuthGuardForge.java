@@ -12,7 +12,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.CommandEvent;
 import net.minecraftforge.event.ServerChatEvent;
 import net.minecraftforge.event.entity.item.ItemTossEvent;
@@ -95,17 +94,19 @@ public final class CentralCorpAuthGuardForge {
                 .consumerNetworkThread(this::handleResponse)
                 .add();
 
-        MinecraftForge.EVENT_BUS.addListener(this::onServerStarting);
-        MinecraftForge.EVENT_BUS.addListener(this::onServerStopping);
-        MinecraftForge.EVENT_BUS.addListener(this::onPlayerLogin);
-        MinecraftForge.EVENT_BUS.addListener(this::onPlayerLogout);
-        MinecraftForge.EVENT_BUS.addListener(this::onServerChat);
-        MinecraftForge.EVENT_BUS.addListener(this::onCommand);
-        MinecraftForge.EVENT_BUS.addListener(this::onBlockBreak);
-        MinecraftForge.EVENT_BUS.addListener(this::onBlockPlace);
-        MinecraftForge.EVENT_BUS.addListener(this::onInteract);
-        MinecraftForge.EVENT_BUS.addListener(this::onAttack);
-        MinecraftForge.EVENT_BUS.addListener(this::onItemToss);
+        ServerStartingEvent.BUS.addListener(this::onServerStarting);
+        ServerStoppingEvent.BUS.addListener(this::onServerStopping);
+        PlayerEvent.PlayerLoggedInEvent.BUS.addListener(this::onPlayerLogin);
+        PlayerEvent.PlayerLoggedOutEvent.BUS.addListener(this::onPlayerLogout);
+        ServerChatEvent.BUS.addListener(e -> isFrozen(e.getPlayer()));
+        CommandEvent.BUS.addListener(e -> e.getParseResults().getContext().getSource().getEntity() instanceof ServerPlayer sp && freezeManager.isFrozen(sp.getUUID()));
+        BlockEvent.BreakEvent.BUS.addListener(e -> isFrozen(e.getPlayer()));
+        BlockEvent.EntityPlaceEvent.BUS.addListener(e -> isFrozen(e.getEntity()));
+        PlayerInteractEvent.LeftClickBlock.BUS.addListener(e -> isFrozen(e.getEntity()));
+        PlayerInteractEvent.RightClickBlock.BUS.addListener(e -> isFrozen(e.getEntity()));
+        PlayerInteractEvent.RightClickItem.BUS.addListener(e -> isFrozen(e.getEntity()));
+        AttackEntityEvent.BUS.addListener(e -> isFrozen(e.getEntity()));
+        ItemTossEvent.BUS.addListener(e -> isFrozen(e.getPlayer()));
 
         this.scheduler.scheduleAtFixedRate(this::sweepTimeouts, 1L, 1L, TimeUnit.SECONDS);
         LOGGER.info("[CentralCorp Auth-Guard] Forge 1.21.8 adapter initialized on {}.", CHANNEL_NAME);
@@ -133,10 +134,12 @@ public final class CentralCorpAuthGuardForge {
         }
         UUID playerUuid = player.getUUID();
         onlinePlayers.put(playerUuid, player);
-        freezeManager.freeze(playerUuid, System.currentTimeMillis());
-
         AuthProtocol.Challenge challenge = verifier.createChallenge();
         pendingChallenges.put(playerUuid, challenge);
+        long timeoutMs = Math.max(1L, cfg.getAuthTimeoutSeconds()) * 1000L;
+        String loginName = (player.getGameProfile() != null && player.getGameProfile().getName() != null)
+                ? player.getGameProfile().getName() : "";
+        freezeManager.beginPending(playerUuid, loginName, challenge, timeoutMs, System.currentTimeMillis());
         byte[] encoded = AuthProtocol.encodeChallenge(
                 challenge.getNonceHex(),
                 challenge.getServerId(),
@@ -186,7 +189,7 @@ public final class CentralCorpAuthGuardForge {
             }
             srv.execute(() -> {
                 if (result.isOk()) {
-                    freezeManager.unfreeze(playerUuid);
+                    freezeManager.markAuthenticated(playerUuid);
                     LOGGER.info("[CentralCorp Auth-Guard] Verified '{}' (code={}, offline={}).",
                             username, result.getCode(), result.isOfflineVerified());
                 } else {
@@ -206,7 +209,7 @@ public final class CentralCorpAuthGuardForge {
             return;
         }
         long timeoutMs = Math.max(1L, cfg.getAuthTimeoutSeconds()) * 1000L;
-        List<UUID> timedOut = freezeManager.findTimedOut(System.currentTimeMillis(), timeoutMs);
+        List<UUID> timedOut = freezeManager.findTimedOut(System.currentTimeMillis());
         if (timedOut.isEmpty()) {
             return;
         }
@@ -246,36 +249,7 @@ public final class CentralCorpAuthGuardForge {
         return entity != null && freezeManager.isFrozen(entity.getUUID());
     }
 
-    private void onServerChat(ServerChatEvent event) {
-        if (isFrozen(event.getPlayer())) event.setCanceled(true);
-    }
 
-    private void onCommand(CommandEvent event) {
-        if (event.getParseResults().getContext().getSource().getEntity() instanceof ServerPlayer player
-                && freezeManager.isFrozen(player.getUUID())) {
-            event.setCanceled(true);
-        }
-    }
-
-    private void onBlockBreak(BlockEvent.BreakEvent event) {
-        if (isFrozen(event.getPlayer())) event.setCanceled(true);
-    }
-
-    private void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
-        if (isFrozen(event.getEntity())) event.setCanceled(true);
-    }
-
-    private void onInteract(PlayerInteractEvent event) {
-        if (event.isCancelable() && isFrozen(event.getEntity())) event.setCanceled(true);
-    }
-
-    private void onAttack(AttackEntityEvent event) {
-        if (isFrozen(event.getEntity())) event.setCanceled(true);
-    }
-
-    private void onItemToss(ItemTossEvent event) {
-        if (isFrozen(event.getPlayer())) event.setCanceled(true);
-    }
 
     public static final class ChallengePacket {
         final byte[] data;
