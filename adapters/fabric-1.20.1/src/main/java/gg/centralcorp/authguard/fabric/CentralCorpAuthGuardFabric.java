@@ -82,13 +82,15 @@ public final class CentralCorpAuthGuardFabric implements ModInitializer {
                 return;
             }
 
+            String username = safeUsername(handler);
+
             if (!understood || buf.readableBytes() <= 0) {
                 if (cfg.getMode() == AuthGuardConfig.Mode.PERMISSIVE) {
                     LOGGER.info("[CentralCorp Auth-Guard] Allowing '{}' without Auth-Guard response (PERMISSIVE).",
-                            safeUsername(handler));
+                            username);
                     return;
                 }
-                handler.disconnect(Component.literal(cfg.getKickMessageMissing()));
+                safeDisconnect(handler, username, "missing_ticket", cfg.formatKickMessage("missing_ticket", username));
                 return;
             }
 
@@ -99,12 +101,11 @@ public final class CentralCorpAuthGuardFabric implements ModInitializer {
             try {
                 response = AuthProtocol.decodeResponse(raw);
             } catch (IllegalArgumentException e) {
-                LOGGER.warn("[CentralCorp Auth-Guard] Malformed response packet: {}", e.getMessage());
-                handler.disconnect(Component.literal(cfg.getKickMessageInvalid()));
+                LOGGER.warn("[CentralCorp Auth-Guard] Malformed response packet from '{}': {}", username, e.getMessage());
+                safeDisconnect(handler, username, "malformed_packet", cfg.formatKickMessage("malformed_packet", username));
                 return;
             }
 
-            String username = safeUsername(handler);
             String uuid = safeUuid(handler);
             String playerIp = safePlayerIp(handler);
 
@@ -114,9 +115,7 @@ public final class CentralCorpAuthGuardFabric implements ModInitializer {
                     LOGGER.info("[CentralCorp Auth-Guard] Verified '{}' (code={}, offline={}).",
                             username, result.getCode(), result.isOfflineVerified());
                 } else {
-                    LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code={}).",
-                            username, result.getCode());
-                    server.execute(() -> handler.disconnect(Component.literal(result.getMessage())));
+                    server.execute(() -> safeDisconnect(handler, username, result.getCode(), result.getMessage()));
                 }
             }, executor);
 
@@ -124,6 +123,15 @@ public final class CentralCorpAuthGuardFabric implements ModInitializer {
         });
 
         LOGGER.info("[CentralCorp Auth-Guard] Fabric 1.20.1 Login Query adapter initialized on {}.", CHANNEL);
+    }
+
+    private void safeDisconnect(ServerLoginPacketListenerImpl handler, String username, String code, String rawReason) {
+        String reason = AuthGuardConfig.ensureNonEmptyMessage(
+                rawReason,
+                verifier.getConfig().formatKickMessage(code, username)
+        );
+        LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code={}, reason='{}').", username, code, reason);
+        handler.disconnect(Component.literal(reason));
     }
 
     private static String safeUsername(ServerLoginPacketListenerImpl handler) {

@@ -41,6 +41,31 @@ public final class AuthGuardConfig {
         }
     }
 
+    public static final String DEFAULT_KICK_MESSAGE_MISSING =
+            "Please launch the game using the official CentralCorp Launcher. [{code}]";
+    public static final String DEFAULT_KICK_MESSAGE_TIMEOUT =
+            "No authentication response from client mod in time. Install CentralCorp Auth-Guard and keep the launcher running. [{code}]";
+    public static final String DEFAULT_KICK_MESSAGE_INVALID =
+            "Authentication failed ({code}). Please restart via the official CentralCorp Launcher.";
+    public static final String DEFAULT_KICK_MESSAGE_EXPIRED =
+            "Your authentication ticket has expired ({code}). Please keep the launcher open or restart the game.";
+    public static final String DEFAULT_KICK_MESSAGE_REPLAYED =
+            "Your authentication ticket was already used ({code}). Keep the launcher open or restart the game to reconnect.";
+    public static final String DEFAULT_KICK_MESSAGE_OUTDATED =
+            "Your CentralCorp Launcher is outdated ({code}). Please update to version {min_version} or newer.";
+    public static final String DEFAULT_KICK_MESSAGE_MANIFEST =
+            "Unofficial or modified launcher detected ({code}). Please download the official build.";
+    public static final String DEFAULT_KICK_MESSAGE_PANEL_UNREACHABLE =
+            "Authentication service temporarily unreachable ({code}). Please try again in a moment.";
+    public static final String DEFAULT_KICK_MESSAGE_USERNAME_RESERVED =
+            "This username belongs to an official Microsoft account ({code}). Please sign in with Microsoft or choose another username.";
+    public static final String DEFAULT_KICK_MESSAGE_BANNED =
+            "Your account is banned from this server ({code}).";
+    public static final String DEFAULT_KICK_MESSAGE_MAINTENANCE =
+            "This server is currently under maintenance ({code}).";
+    public static final String DEFAULT_KICK_MESSAGE_NOT_WHITELISTED =
+            "Your account is not whitelisted on this server ({code}).";
+
     private final Mode mode;
     private final String instance;
     private final String verifyUrl;
@@ -53,10 +78,19 @@ public final class AuthGuardConfig {
     private final int connectTimeoutMs;
     private final int readTimeoutMs;
     private final int authTimeoutSeconds;
+    private final boolean useServerKickMessages;
     private final String kickMessageMissing;
+    private final String kickMessageTimeout;
     private final String kickMessageInvalid;
     private final String kickMessageExpired;
+    private final String kickMessageReplayed;
     private final String kickMessageOutdated;
+    private final String kickMessageManifest;
+    private final String kickMessagePanelUnreachable;
+    private final String kickMessageUsernameReserved;
+    private final String kickMessageBanned;
+    private final String kickMessageMaintenance;
+    private final String kickMessageNotWhitelisted;
     private final boolean failClosedOnError;
 
     public AuthGuardConfig(Builder builder) {
@@ -72,10 +106,19 @@ public final class AuthGuardConfig {
         this.connectTimeoutMs = builder.connectTimeoutMs;
         this.readTimeoutMs = builder.readTimeoutMs;
         this.authTimeoutSeconds = builder.authTimeoutSeconds;
-        this.kickMessageMissing = builder.kickMessageMissing;
-        this.kickMessageInvalid = builder.kickMessageInvalid;
-        this.kickMessageExpired = builder.kickMessageExpired;
-        this.kickMessageOutdated = builder.kickMessageOutdated;
+        this.useServerKickMessages = builder.useServerKickMessages;
+        this.kickMessageMissing = nonBlankOrDefault(builder.kickMessageMissing, DEFAULT_KICK_MESSAGE_MISSING);
+        this.kickMessageTimeout = nonBlankOrDefault(builder.kickMessageTimeout, DEFAULT_KICK_MESSAGE_TIMEOUT);
+        this.kickMessageInvalid = nonBlankOrDefault(builder.kickMessageInvalid, DEFAULT_KICK_MESSAGE_INVALID);
+        this.kickMessageExpired = nonBlankOrDefault(builder.kickMessageExpired, DEFAULT_KICK_MESSAGE_EXPIRED);
+        this.kickMessageReplayed = nonBlankOrDefault(builder.kickMessageReplayed, DEFAULT_KICK_MESSAGE_REPLAYED);
+        this.kickMessageOutdated = nonBlankOrDefault(builder.kickMessageOutdated, DEFAULT_KICK_MESSAGE_OUTDATED);
+        this.kickMessageManifest = nonBlankOrDefault(builder.kickMessageManifest, DEFAULT_KICK_MESSAGE_MANIFEST);
+        this.kickMessagePanelUnreachable = nonBlankOrDefault(builder.kickMessagePanelUnreachable, DEFAULT_KICK_MESSAGE_PANEL_UNREACHABLE);
+        this.kickMessageUsernameReserved = nonBlankOrDefault(builder.kickMessageUsernameReserved, DEFAULT_KICK_MESSAGE_USERNAME_RESERVED);
+        this.kickMessageBanned = nonBlankOrDefault(builder.kickMessageBanned, DEFAULT_KICK_MESSAGE_BANNED);
+        this.kickMessageMaintenance = nonBlankOrDefault(builder.kickMessageMaintenance, DEFAULT_KICK_MESSAGE_MAINTENANCE);
+        this.kickMessageNotWhitelisted = nonBlankOrDefault(builder.kickMessageNotWhitelisted, DEFAULT_KICK_MESSAGE_NOT_WHITELISTED);
         this.failClosedOnError = builder.failClosedOnError;
     }
 
@@ -110,10 +153,15 @@ public final class AuthGuardConfig {
         b.readTimeoutMs(parseInt(props.getProperty("read_timeout_ms", props.getProperty("readTimeoutMs")), 5000));
         b.authTimeoutSeconds(parseInt(props.getProperty("auth_timeout_seconds", props.getProperty("authTimeoutSeconds")), 8));
         b.failClosedOnError(parseBool(props.getProperty("fail_closed_on_error", props.getProperty("failClosedOnError")), true));
+        b.useServerKickMessages(parseBool(props.getProperty("use_server_kick_messages", props.getProperty("useServerKickMessages")), true));
 
         String kickMissing = props.getProperty("kick_message_missing", props.getProperty("kickMessageMissing"));
         if (kickMissing != null && !kickMissing.trim().isEmpty()) {
             b.kickMessageMissing(kickMissing.trim());
+        }
+        String kickTimeout = props.getProperty("kick_message_timeout", props.getProperty("kickMessageTimeout"));
+        if (kickTimeout != null && !kickTimeout.trim().isEmpty()) {
+            b.kickMessageTimeout(kickTimeout.trim());
         }
         String kickInvalid = props.getProperty("kick_message_invalid", props.getProperty("kickMessageInvalid"));
         if (kickInvalid != null && !kickInvalid.trim().isEmpty()) {
@@ -123,9 +171,37 @@ public final class AuthGuardConfig {
         if (kickExpired != null && !kickExpired.trim().isEmpty()) {
             b.kickMessageExpired(kickExpired.trim());
         }
+        String kickReplayed = props.getProperty("kick_message_replayed", props.getProperty("kickMessageReplayed"));
+        if (kickReplayed != null && !kickReplayed.trim().isEmpty()) {
+            b.kickMessageReplayed(kickReplayed.trim());
+        }
         String kickOutdated = props.getProperty("kick_message_outdated", props.getProperty("kickMessageOutdated"));
         if (kickOutdated != null && !kickOutdated.trim().isEmpty()) {
             b.kickMessageOutdated(kickOutdated.trim());
+        }
+        String kickManifest = props.getProperty("kick_message_manifest", props.getProperty("kickMessageManifest"));
+        if (kickManifest != null && !kickManifest.trim().isEmpty()) {
+            b.kickMessageManifest(kickManifest.trim());
+        }
+        String kickPanelUnreachable = props.getProperty("kick_message_panel_unreachable", props.getProperty("kickMessagePanelUnreachable"));
+        if (kickPanelUnreachable != null && !kickPanelUnreachable.trim().isEmpty()) {
+            b.kickMessagePanelUnreachable(kickPanelUnreachable.trim());
+        }
+        String kickUsernameReserved = props.getProperty("kick_message_username_reserved", props.getProperty("kickMessageUsernameReserved"));
+        if (kickUsernameReserved != null && !kickUsernameReserved.trim().isEmpty()) {
+            b.kickMessageUsernameReserved(kickUsernameReserved.trim());
+        }
+        String kickBanned = props.getProperty("kick_message_banned", props.getProperty("kickMessageBanned"));
+        if (kickBanned != null && !kickBanned.trim().isEmpty()) {
+            b.kickMessageBanned(kickBanned.trim());
+        }
+        String kickMaintenance = props.getProperty("kick_message_maintenance", props.getProperty("kickMessageMaintenance"));
+        if (kickMaintenance != null && !kickMaintenance.trim().isEmpty()) {
+            b.kickMessageMaintenance(kickMaintenance.trim());
+        }
+        String kickNotWhitelisted = props.getProperty("kick_message_not_whitelisted", props.getProperty("kickMessageNotWhitelisted"));
+        if (kickNotWhitelisted != null && !kickNotWhitelisted.trim().isEmpty()) {
+            b.kickMessageNotWhitelisted(kickNotWhitelisted.trim());
         }
 
         for (String name : props.stringPropertyNames()) {
@@ -203,9 +279,21 @@ public final class AuthGuardConfig {
             b.failClosedOnError(failClosed);
         }
 
+        Boolean useServerKick = firstNonNullBool(
+                MiniJson.getBoolean(map, "use_server_kick_messages"),
+                MiniJson.getBoolean(map, "useServerKickMessages")
+        );
+        if (useServerKick != null) {
+            b.useServerKickMessages(useServerKick);
+        }
+
         String km = firstNonNull(MiniJson.getString(map, "kick_message_missing"), MiniJson.getString(map, "kickMessageMissing"));
         if (km != null && !km.trim().isEmpty()) {
             b.kickMessageMissing(km.trim());
+        }
+        String kt = firstNonNull(MiniJson.getString(map, "kick_message_timeout"), MiniJson.getString(map, "kickMessageTimeout"));
+        if (kt != null && !kt.trim().isEmpty()) {
+            b.kickMessageTimeout(kt.trim());
         }
         String ki = firstNonNull(MiniJson.getString(map, "kick_message_invalid"), MiniJson.getString(map, "kickMessageInvalid"));
         if (ki != null && !ki.trim().isEmpty()) {
@@ -215,9 +303,37 @@ public final class AuthGuardConfig {
         if (ke != null && !ke.trim().isEmpty()) {
             b.kickMessageExpired(ke.trim());
         }
+        String kr = firstNonNull(MiniJson.getString(map, "kick_message_replayed"), MiniJson.getString(map, "kickMessageReplayed"));
+        if (kr != null && !kr.trim().isEmpty()) {
+            b.kickMessageReplayed(kr.trim());
+        }
         String ko = firstNonNull(MiniJson.getString(map, "kick_message_outdated"), MiniJson.getString(map, "kickMessageOutdated"));
         if (ko != null && !ko.trim().isEmpty()) {
             b.kickMessageOutdated(ko.trim());
+        }
+        String kman = firstNonNull(MiniJson.getString(map, "kick_message_manifest"), MiniJson.getString(map, "kickMessageManifest"));
+        if (kman != null && !kman.trim().isEmpty()) {
+            b.kickMessageManifest(kman.trim());
+        }
+        String kpu = firstNonNull(MiniJson.getString(map, "kick_message_panel_unreachable"), MiniJson.getString(map, "kickMessagePanelUnreachable"));
+        if (kpu != null && !kpu.trim().isEmpty()) {
+            b.kickMessagePanelUnreachable(kpu.trim());
+        }
+        String kur = firstNonNull(MiniJson.getString(map, "kick_message_username_reserved"), MiniJson.getString(map, "kickMessageUsernameReserved"));
+        if (kur != null && !kur.trim().isEmpty()) {
+            b.kickMessageUsernameReserved(kur.trim());
+        }
+        String kban = firstNonNull(MiniJson.getString(map, "kick_message_banned"), MiniJson.getString(map, "kickMessageBanned"));
+        if (kban != null && !kban.trim().isEmpty()) {
+            b.kickMessageBanned(kban.trim());
+        }
+        String kmaint = firstNonNull(MiniJson.getString(map, "kick_message_maintenance"), MiniJson.getString(map, "kickMessageMaintenance"));
+        if (kmaint != null && !kmaint.trim().isEmpty()) {
+            b.kickMessageMaintenance(kmaint.trim());
+        }
+        String knw = firstNonNull(MiniJson.getString(map, "kick_message_not_whitelisted"), MiniJson.getString(map, "kickMessageNotWhitelisted"));
+        if (knw != null && !knw.trim().isEmpty()) {
+            b.kickMessageNotWhitelisted(knw.trim());
         }
 
         Map<String, Object> pinned = MiniJson.getObject(map, "pinned_public_keys");
@@ -248,7 +364,132 @@ public final class AuthGuardConfig {
                 + "connect_timeout_ms=3000\n"
                 + "read_timeout_ms=5000\n"
                 + "auth_timeout_seconds=8\n"
-                + "fail_closed_on_error=true\n";
+                + "fail_closed_on_error=true\n"
+                + "\n"
+                + "# When true (default), server kick_message_* templates below override Panel/Plugin JSON messages.\n"
+                + "# When false, Panel/Plugin JSON messages are used when present (falling back to templates below).\n"
+                + "use_server_kick_messages=true\n"
+                + "\n"
+                + "# Customizable player-facing disconnect messages (uncomment to override defaults).\n"
+                + "# Supported placeholders: {code}, {username}, {instance}, {min_version}\n"
+                + "# kick_message_missing=" + DEFAULT_KICK_MESSAGE_MISSING + "\n"
+                + "# kick_message_timeout=" + DEFAULT_KICK_MESSAGE_TIMEOUT + "\n"
+                + "# kick_message_invalid=" + DEFAULT_KICK_MESSAGE_INVALID + "\n"
+                + "# kick_message_expired=" + DEFAULT_KICK_MESSAGE_EXPIRED + "\n"
+                + "# kick_message_replayed=" + DEFAULT_KICK_MESSAGE_REPLAYED + "\n"
+                + "# kick_message_outdated=" + DEFAULT_KICK_MESSAGE_OUTDATED + "\n"
+                + "# kick_message_manifest=" + DEFAULT_KICK_MESSAGE_MANIFEST + "\n"
+                + "# kick_message_panel_unreachable=" + DEFAULT_KICK_MESSAGE_PANEL_UNREACHABLE + "\n"
+                + "# kick_message_username_reserved=" + DEFAULT_KICK_MESSAGE_USERNAME_RESERVED + "\n"
+                + "# kick_message_banned=" + DEFAULT_KICK_MESSAGE_BANNED + "\n"
+                + "# kick_message_maintenance=" + DEFAULT_KICK_MESSAGE_MAINTENANCE + "\n"
+                + "# kick_message_not_whitelisted=" + DEFAULT_KICK_MESSAGE_NOT_WHITELISTED + "\n";
+    }
+
+    /**
+     * Resolves and formats a player-facing disconnect message for the given error code and username.
+     * Replaces {@code {code}}, {@code {username}}, {@code {instance}}, and {@code {min_version}}.
+     * Always returns non-empty text (never blank or bare {@code "Disconnected"}).
+     */
+    public String formatKickMessage(String code, String username) {
+        String safeCode = (code != null && !code.trim().isEmpty()) ? code.trim() : "auth_failed";
+        String safeUsername = username != null ? username.trim() : "";
+        String safeInstance = instance != null ? instance.trim() : "";
+        String safeMinVersion = (minLauncherVersion != null && !minLauncherVersion.trim().isEmpty())
+                ? minLauncherVersion.trim()
+                : "latest";
+
+        String template = selectKickTemplate(safeCode);
+        String formatted = applyPlaceholders(template, safeCode, safeUsername, safeInstance, safeMinVersion);
+        if (isBlankOrBareDisconnected(formatted)) {
+            String fallback = nonBlankOrDefault(this.kickMessageInvalid, DEFAULT_KICK_MESSAGE_INVALID);
+            formatted = applyPlaceholders(fallback, safeCode, safeUsername, safeInstance, safeMinVersion);
+        }
+        if (isBlankOrBareDisconnected(formatted)) {
+            formatted = applyPlaceholders(DEFAULT_KICK_MESSAGE_INVALID, safeCode, safeUsername, safeInstance, safeMinVersion);
+        }
+        return formatted;
+    }
+
+    /**
+     * Returns {@code message} trimmed if it is non-blank and not a bare {@code "Disconnected"},
+     * otherwise returns {@code fallback} (or the default invalid auth message if both are unusable).
+     */
+    public static String ensureNonEmptyMessage(String message, String fallback) {
+        if (!isBlankOrBareDisconnected(message)) {
+            return message.trim();
+        }
+        if (!isBlankOrBareDisconnected(fallback)) {
+            return fallback.trim();
+        }
+        return DEFAULT_KICK_MESSAGE_INVALID.replace("{code}", "auth_failed");
+    }
+
+    private String selectKickTemplate(String code) {
+        String norm = code.toLowerCase(Locale.ROOT);
+        // Check timeout before missing because "missing_ticket_timeout" contains "missing".
+        if (norm.contains("timeout")) {
+            return kickMessageTimeout;
+        }
+        if (norm.contains("missing_ticket") || "missing".equals(norm)
+                || norm.contains("missing_channel") || "no_ticket".equals(norm)) {
+            return kickMessageMissing;
+        }
+        if (norm.contains("replay")) {
+            return kickMessageReplayed;
+        }
+        if (norm.contains("expired")) {
+            return kickMessageExpired;
+        }
+        if (norm.contains("outdated")) {
+            return kickMessageOutdated;
+        }
+        if (norm.contains("manifest") || norm.contains("build_hash") || "invalid_build".equals(norm)) {
+            return kickMessageManifest;
+        }
+        if (norm.contains("unreachable")) {
+            return kickMessagePanelUnreachable;
+        }
+        if (norm.contains("username_reserved") || norm.contains("reserved_microsoft")) {
+            return kickMessageUsernameReserved;
+        }
+        if (norm.contains("banned") || "ban".equals(norm)) {
+            return kickMessageBanned;
+        }
+        if (norm.contains("maintenance")) {
+            return kickMessageMaintenance;
+        }
+        if (norm.contains("whitelist")) {
+            return kickMessageNotWhitelisted;
+        }
+        return kickMessageInvalid;
+    }
+
+    private static String applyPlaceholders(
+            String template,
+            String code,
+            String username,
+            String instance,
+            String minVersion
+    ) {
+        return template
+                .replace("{code}", code)
+                .replace("{username}", username)
+                .replace("{instance}", instance)
+                .replace("{min_version}", minVersion)
+                .trim();
+    }
+
+    private static boolean isBlankOrBareDisconnected(String s) {
+        if (s == null) {
+            return true;
+        }
+        String t = s.trim();
+        return t.isEmpty() || "disconnected".equalsIgnoreCase(t);
+    }
+
+    private static String nonBlankOrDefault(String value, String fallback) {
+        return isBlankOrBareDisconnected(value) ? fallback : value.trim();
     }
 
     public Mode getMode() {
@@ -299,8 +540,16 @@ public final class AuthGuardConfig {
         return authTimeoutSeconds;
     }
 
+    public boolean isUseServerKickMessages() {
+        return useServerKickMessages;
+    }
+
     public String getKickMessageMissing() {
         return kickMessageMissing;
+    }
+
+    public String getKickMessageTimeout() {
+        return kickMessageTimeout;
     }
 
     public String getKickMessageInvalid() {
@@ -311,8 +560,36 @@ public final class AuthGuardConfig {
         return kickMessageExpired;
     }
 
+    public String getKickMessageReplayed() {
+        return kickMessageReplayed;
+    }
+
     public String getKickMessageOutdated() {
         return kickMessageOutdated;
+    }
+
+    public String getKickMessageManifest() {
+        return kickMessageManifest;
+    }
+
+    public String getKickMessagePanelUnreachable() {
+        return kickMessagePanelUnreachable;
+    }
+
+    public String getKickMessageUsernameReserved() {
+        return kickMessageUsernameReserved;
+    }
+
+    public String getKickMessageBanned() {
+        return kickMessageBanned;
+    }
+
+    public String getKickMessageMaintenance() {
+        return kickMessageMaintenance;
+    }
+
+    public String getKickMessageNotWhitelisted() {
+        return kickMessageNotWhitelisted;
     }
 
     public boolean isFailClosedOnError() {
@@ -392,10 +669,19 @@ public final class AuthGuardConfig {
         private int connectTimeoutMs = 3000;
         private int readTimeoutMs = 5000;
         private int authTimeoutSeconds = 8;
-        private String kickMessageMissing = "Please launch the game using the official CentralCorp Launcher.";
-        private String kickMessageInvalid = "Authentication ticket rejected by CentralCorp Auth-Guard.";
-        private String kickMessageExpired = "Your CentralCorp authentication ticket has expired. Please relaunch or reconnect.";
-        private String kickMessageOutdated = "Your CentralCorp Launcher is outdated. Please update to join this server.";
+        private boolean useServerKickMessages = true;
+        private String kickMessageMissing = DEFAULT_KICK_MESSAGE_MISSING;
+        private String kickMessageTimeout = DEFAULT_KICK_MESSAGE_TIMEOUT;
+        private String kickMessageInvalid = DEFAULT_KICK_MESSAGE_INVALID;
+        private String kickMessageExpired = DEFAULT_KICK_MESSAGE_EXPIRED;
+        private String kickMessageReplayed = DEFAULT_KICK_MESSAGE_REPLAYED;
+        private String kickMessageOutdated = DEFAULT_KICK_MESSAGE_OUTDATED;
+        private String kickMessageManifest = DEFAULT_KICK_MESSAGE_MANIFEST;
+        private String kickMessagePanelUnreachable = DEFAULT_KICK_MESSAGE_PANEL_UNREACHABLE;
+        private String kickMessageUsernameReserved = DEFAULT_KICK_MESSAGE_USERNAME_RESERVED;
+        private String kickMessageBanned = DEFAULT_KICK_MESSAGE_BANNED;
+        private String kickMessageMaintenance = DEFAULT_KICK_MESSAGE_MAINTENANCE;
+        private String kickMessageNotWhitelisted = DEFAULT_KICK_MESSAGE_NOT_WHITELISTED;
         private boolean failClosedOnError = true;
 
         public Builder mode(Mode mode) {
@@ -468,8 +754,18 @@ public final class AuthGuardConfig {
             return this;
         }
 
+        public Builder useServerKickMessages(boolean useServerKickMessages) {
+            this.useServerKickMessages = useServerKickMessages;
+            return this;
+        }
+
         public Builder kickMessageMissing(String msg) {
             this.kickMessageMissing = msg;
+            return this;
+        }
+
+        public Builder kickMessageTimeout(String msg) {
+            this.kickMessageTimeout = msg;
             return this;
         }
 
@@ -483,8 +779,43 @@ public final class AuthGuardConfig {
             return this;
         }
 
+        public Builder kickMessageReplayed(String msg) {
+            this.kickMessageReplayed = msg;
+            return this;
+        }
+
         public Builder kickMessageOutdated(String msg) {
             this.kickMessageOutdated = msg;
+            return this;
+        }
+
+        public Builder kickMessageManifest(String msg) {
+            this.kickMessageManifest = msg;
+            return this;
+        }
+
+        public Builder kickMessagePanelUnreachable(String msg) {
+            this.kickMessagePanelUnreachable = msg;
+            return this;
+        }
+
+        public Builder kickMessageUsernameReserved(String msg) {
+            this.kickMessageUsernameReserved = msg;
+            return this;
+        }
+
+        public Builder kickMessageBanned(String msg) {
+            this.kickMessageBanned = msg;
+            return this;
+        }
+
+        public Builder kickMessageMaintenance(String msg) {
+            this.kickMessageMaintenance = msg;
+            return this;
+        }
+
+        public Builder kickMessageNotWhitelisted(String msg) {
+            this.kickMessageNotWhitelisted = msg;
             return this;
         }
 

@@ -163,7 +163,7 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
             response = AuthProtocol.decodeResponse(event.getData());
         } catch (IllegalArgumentException e) {
             getLogger().warning("[CentralCorp Auth-Guard] Malformed response from '" + player.getName() + "': " + e.getMessage());
-            finishVerification(player, VerificationResult.deny("malformed_packet", cfg.getKickMessageInvalid()));
+            finishVerification(player, VerificationResult.deny("malformed_packet", cfg.formatKickMessage("malformed_packet", player.getName())));
             return;
         }
 
@@ -191,7 +191,13 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
             return;
         }
 
-        byte[] resultPacket = AuthProtocol.encodeResult(result.isOk(), result.getCode(), result.getMessage());
+        String wireMessage = result.isOk()
+                ? result.getMessage()
+                : AuthGuardConfig.ensureNonEmptyMessage(
+                        result.getMessage(),
+                        verifier.getConfig().formatKickMessage(result.getCode(), player.getName())
+                );
+        byte[] resultPacket = AuthProtocol.encodeResult(result.isOk(), result.getCode(), wireMessage);
         try {
             player.sendData(AuthProtocol.CHANNEL_MODERN, resultPacket);
         } catch (Exception ignored) {
@@ -204,9 +210,7 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
                     + "' (code=" + result.getCode() + ", offline=" + result.isOfflineVerified() + ").");
         } else {
             freezeManager.remove(uuid);
-            getLogger().warning("[CentralCorp Auth-Guard] Denied '" + player.getName()
-                    + "' (code=" + result.getCode() + ").");
-            player.disconnect(TextComponent.fromLegacyText(result.getMessage()));
+            safeDisconnect(player, result.getCode(), wireMessage);
         }
     }
 
@@ -226,8 +230,19 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
                 continue;
             }
             freezeManager.remove(uuid);
-            getLogger().warning("[CentralCorp Auth-Guard] Kicked '" + player.getName() + "' (code=auth_timeout).");
-            player.disconnect(TextComponent.fromLegacyText(cfg.getKickMessageMissing()));
+            safeDisconnect(player, "missing_ticket_timeout", cfg.formatKickMessage("missing_ticket_timeout", player.getName()));
+        }
+    }
+
+    private void safeDisconnect(ProxiedPlayer player, String code, String rawReason) {
+        String reason = AuthGuardConfig.ensureNonEmptyMessage(
+                rawReason,
+                verifier.getConfig().formatKickMessage(code, player.getName())
+        );
+        getLogger().warning("[CentralCorp Auth-Guard] Denied '" + player.getName()
+                + "' (code=" + code + ", reason='" + reason + "').");
+        if (player.isConnected()) {
+            player.disconnect(TextComponent.fromLegacyText(reason));
         }
     }
 

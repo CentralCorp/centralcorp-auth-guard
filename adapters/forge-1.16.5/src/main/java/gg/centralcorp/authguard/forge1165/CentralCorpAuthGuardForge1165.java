@@ -186,8 +186,7 @@ public final class CentralCorpAuthGuardForge1165 {
             if (cfg.getMode() == AuthGuardConfig.Mode.PERMISSIVE) {
                 return;
             }
-            LOGGER.warn("[CentralCorp Auth-Guard] Missing server challenge state for '{}'.", username);
-            netManager.disconnect(new StringTextComponent(cfg.getKickMessageInvalid()));
+            safeDisconnect(netManager, username, "missing_challenge_state", cfg.formatKickMessage("missing_challenge_state", username));
             return;
         }
 
@@ -196,7 +195,7 @@ public final class CentralCorpAuthGuardForge1165 {
             response = AuthProtocol.decodeResponse(packet.data);
         } catch (IllegalArgumentException e) {
             LOGGER.warn("[CentralCorp Auth-Guard] Malformed Forge 1.16.5 response from '{}': {}", username, e.getMessage());
-            netManager.disconnect(new StringTextComponent(cfg.getKickMessageInvalid()));
+            safeDisconnect(netManager, username, "malformed_packet", cfg.formatKickMessage("malformed_packet", username));
             return;
         }
 
@@ -207,10 +206,23 @@ public final class CentralCorpAuthGuardForge1165 {
                 LOGGER.info("[CentralCorp Auth-Guard] Verified '{}' (code={}, offline={}).",
                         username, result.getCode(), result.isOfflineVerified());
             } else {
-                LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code={}).", username, result.getCode());
-                netManager.disconnect(new StringTextComponent(result.getMessage()));
+                safeDisconnect(netManager, username, result.getCode(), result.getMessage());
             }
         });
+    }
+
+    private void safeDisconnect(NetworkManager netManager, String username, String code, String rawReason) {
+        String reason = AuthGuardConfig.ensureNonEmptyMessage(
+                rawReason,
+                verifier.getConfig().formatKickMessage(code, username)
+        );
+        LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code={}, reason='{}').", username, code, reason);
+        if (netManager != null && netManager.isConnected()) {
+            netManager.disconnect(new StringTextComponent(reason));
+        } else {
+            LOGGER.warn("[CentralCorp Auth-Guard] Connection for '{}' already closed before disconnect (code={}).",
+                    username, code);
+        }
     }
 
     private static String extractIp(SocketAddress addr) {

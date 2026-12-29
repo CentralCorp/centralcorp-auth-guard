@@ -134,11 +134,11 @@ public final class ServerAuthVerifier {
                         false
                 );
             }
-            return VerificationResult.deny("missing_ticket", config.getKickMessageMissing());
+            return VerificationResult.deny("missing_ticket", config.formatKickMessage("missing_ticket", claimedUsername));
         }
 
         if (claimedUsername == null || claimedUsername.trim().isEmpty()) {
-            return VerificationResult.deny("invalid_username", config.getKickMessageInvalid());
+            return VerificationResult.deny("invalid_username", config.formatKickMessage("invalid_username", claimedUsername));
         }
         String username = claimedUsername.trim();
 
@@ -149,16 +149,16 @@ public final class ServerAuthVerifier {
         } catch (IllegalArgumentException e) {
             String msg = e.getMessage() != null ? e.getMessage() : "malformed_ticket";
             String code = msg.startsWith("unsupported_version") ? "unsupported_version" : "malformed_ticket";
-            return VerificationResult.deny(code, config.getKickMessageInvalid());
+            return VerificationResult.deny(code, config.formatKickMessage(code, username));
         }
 
         // Verify challenge proof (constant-time)
         if (challenge == null || challenge.getNonceHex().isEmpty() || proof.isEmpty()) {
-            return VerificationResult.deny("invalid_proof", config.getKickMessageInvalid(), payload);
+            return VerificationResult.deny("invalid_proof", config.formatKickMessage("invalid_proof", username), payload);
         }
         String expectedProof = CryptoUtils.computeProof(challenge.getNonceHex(), ticket);
         if (!CryptoUtils.constantTimeEquals(expectedProof, proof.toLowerCase(Locale.ROOT))) {
-            return VerificationResult.deny("invalid_proof", config.getKickMessageInvalid(), payload);
+            return VerificationResult.deny("invalid_proof", config.formatKickMessage("invalid_proof", username), payload);
         }
 
         // Attempt online verification against Panel/Plugin when configured
@@ -184,14 +184,14 @@ public final class ServerAuthVerifier {
                         false
                 );
             }
-            return VerificationResult.deny("panel_unreachable", config.getKickMessageInvalid(), payload);
+            return VerificationResult.deny("panel_unreachable", config.formatKickMessage("panel_unreachable", username), payload);
         }
 
         // No verify URL configured: use offline verification if enabled
         if (config.isAllowOfflineFallback()) {
             return verifyOffline(payload, username, claimedUuidOrNull, playerIpOrNull);
         }
-        return VerificationResult.deny("panel_unreachable", config.getKickMessageInvalid(), payload);
+        return VerificationResult.deny("panel_unreachable", config.formatKickMessage("panel_unreachable", username), payload);
     }
 
     private OnlineAttempt callOnlineVerify(
@@ -296,10 +296,11 @@ public final class ServerAuthVerifier {
                 if (rawCode.isEmpty()) {
                     logWarn("Online verify rejected with HTTP " + status + " (non-JSON or missing error/reason) at " + verifyUrl);
                 }
-                String message = firstNonBlank(
-                        json != null ? MiniJson.getString(json, "message") : null,
-                        kickMessageForCode(code)
-                );
+                String serverMsg = config.formatKickMessage(code, username);
+                String panelMsg = json != null ? MiniJson.getString(json, "message") : null;
+                String message = config.isUseServerKickMessages()
+                        ? serverMsg
+                        : AuthGuardConfig.ensureNonEmptyMessage(panelMsg, serverMsg);
                 return OnlineAttempt.definitive(VerificationResult.deny(code, message));
             }
 
@@ -328,31 +329,31 @@ public final class ServerAuthVerifier {
         // 1. Lookup public key by kid & verify Ed25519 signature
         byte[] pubKey = jwksCache.getPublicKey(payload.getKid());
         if (pubKey == null || pubKey.length != 32) {
-            return VerificationResult.deny("unknown_key", config.getKickMessageInvalid(), payload);
+            return VerificationResult.deny("unknown_key", config.formatKickMessage("unknown_key", claimedUsername), payload);
         }
         if (!Ed25519Verifier.verify(payload.signedBytes(), payload.getSignature(), pubKey)) {
-            return VerificationResult.deny("invalid_signature", config.getKickMessageInvalid(), payload);
+            return VerificationResult.deny("invalid_signature", config.formatKickMessage("invalid_signature", claimedUsername), payload);
         }
 
         // 2. Expiration / not-before with clock skew
         if (payload.getExp() + skew < now) {
-            return VerificationResult.deny("ticket_expired", config.getKickMessageExpired(), payload);
+            return VerificationResult.deny("ticket_expired", config.formatKickMessage("ticket_expired", claimedUsername), payload);
         }
         if (payload.getIat() - skew > now) {
-            return VerificationResult.deny("ticket_not_yet_valid", config.getKickMessageInvalid(), payload);
+            return VerificationResult.deny("ticket_not_yet_valid", config.formatKickMessage("ticket_not_yet_valid", claimedUsername), payload);
         }
 
         // 3. Instance match
         String expectedInstance = config.getInstance();
         if (expectedInstance != null && !expectedInstance.isEmpty()) {
             if (!expectedInstance.equalsIgnoreCase(payload.getInstance())) {
-                return VerificationResult.deny("instance_mismatch", config.getKickMessageInvalid(), payload);
+                return VerificationResult.deny("instance_mismatch", config.formatKickMessage("instance_mismatch", claimedUsername), payload);
             }
         }
 
         // 4. Username match (case-insensitive)
         if (!payload.getName().equalsIgnoreCase(claimedUsername)) {
-            return VerificationResult.deny("username_mismatch", config.getKickMessageInvalid(), payload);
+            return VerificationResult.deny("username_mismatch", config.formatKickMessage("username_mismatch", claimedUsername), payload);
         }
 
         // 5. UUID match (required for microsoft provider, enforced whenever claimedUuid is provided)
@@ -360,17 +361,17 @@ public final class ServerAuthVerifier {
         if (claimedUuidOrNull != null && !claimedUuidOrNull.trim().isEmpty()) {
             String providedUuid = CryptoUtils.canonicalUuid(claimedUuidOrNull);
             if (!CryptoUtils.constantTimeEquals(ticketUuid, providedUuid)) {
-                return VerificationResult.deny("uuid_mismatch", config.getKickMessageInvalid(), payload);
+                return VerificationResult.deny("uuid_mismatch", config.formatKickMessage("uuid_mismatch", claimedUsername), payload);
             }
         } else if ("microsoft".equalsIgnoreCase(payload.getProvider())) {
-            return VerificationResult.deny("uuid_mismatch", config.getKickMessageInvalid(), payload);
+            return VerificationResult.deny("uuid_mismatch", config.formatKickMessage("uuid_mismatch", claimedUsername), payload);
         }
 
         // 6. Minimum launcher version floor (if configured)
         String minLver = config.getMinLauncherVersion();
         if (minLver != null && !minLver.trim().isEmpty()) {
             if (!LauncherModVersion.meetsMinimum(payload.getLver(), minLver)) {
-                return VerificationResult.deny("outdated_launcher", config.getKickMessageOutdated(), payload);
+                return VerificationResult.deny("outdated_launcher", config.formatKickMessage("outdated_launcher", claimedUsername), payload);
             }
         }
 
@@ -380,13 +381,13 @@ public final class ServerAuthVerifier {
                 && playerIpOrNull != null && !playerIpOrNull.trim().isEmpty()) {
             String actualIpHash = CryptoUtils.hashIp(playerIpOrNull);
             if (actualIpHash == null || !CryptoUtils.constantTimeEquals(ticketIpHash.trim().toLowerCase(Locale.ROOT), actualIpHash)) {
-                return VerificationResult.deny("ip_mismatch", config.getKickMessageInvalid(), payload);
+                return VerificationResult.deny("ip_mismatch", config.formatKickMessage("ip_mismatch", claimedUsername), payload);
             }
         }
 
         // 8. Replay protection
         if (!replayCache.consumeIfNew(payload.getJti(), payload.getExp() + skew, now)) {
-            return VerificationResult.deny("ticket_replayed", config.getKickMessageExpired(), payload);
+            return VerificationResult.deny("ticket_replayed", config.formatKickMessage("ticket_replayed", claimedUsername), payload);
         }
 
         return VerificationResult.allow(
@@ -399,23 +400,6 @@ public final class ServerAuthVerifier {
                 payload.getJti(),
                 true
         );
-    }
-
-    private String kickMessageForCode(String code) {
-        if (code == null) {
-            return config.getKickMessageInvalid();
-        }
-        String norm = code.toLowerCase(Locale.ROOT);
-        if (norm.contains("expired") || norm.contains("replayed")) {
-            return config.getKickMessageExpired();
-        }
-        if (norm.contains("outdated")) {
-            return config.getKickMessageOutdated();
-        }
-        if (norm.contains("missing")) {
-            return config.getKickMessageMissing();
-        }
-        return config.getKickMessageInvalid();
     }
 
     private static boolean isOnlineSuccess(Map<String, Object> json) {

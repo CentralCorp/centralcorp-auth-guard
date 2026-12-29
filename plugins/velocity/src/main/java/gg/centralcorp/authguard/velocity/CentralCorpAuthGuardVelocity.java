@@ -110,7 +110,7 @@ public final class CentralCorpAuthGuardVelocity {
                 continuation.resume();
                 return;
             }
-            event.setResult(PreLoginEvent.PreLoginComponentResult.denied(Component.text(cfg.getKickMessageMissing())));
+            denyLogin(event, cfg, event.getUsername(), "missing_ticket", cfg.formatKickMessage("missing_ticket", event.getUsername()));
             continuation.resume();
             return;
         }
@@ -146,7 +146,7 @@ public final class CentralCorpAuthGuardVelocity {
             if (resumed.compareAndSet(false, true)) {
                 logger.warn("[CentralCorp Auth-Guard] Failed to send login challenge to '{}': {}", username, t.getMessage());
                 if (cfg.getMode() != AuthGuardConfig.Mode.PERMISSIVE) {
-                    event.setResult(PreLoginEvent.PreLoginComponentResult.denied(Component.text(cfg.getKickMessageMissing())));
+                    denyLogin(event, cfg, username, "missing_ticket", cfg.formatKickMessage("missing_ticket", username));
                 }
                 continuation.resume();
             }
@@ -168,8 +168,7 @@ public final class CentralCorpAuthGuardVelocity {
                 logger.info("[CentralCorp Auth-Guard] Allowing '{}' without Auth-Guard ticket (PERMISSIVE).", username);
                 return;
             }
-            logger.warn("[CentralCorp Auth-Guard] Denied '{}' (code=missing_ticket).", username);
-            event.setResult(PreLoginEvent.PreLoginComponentResult.denied(Component.text(cfg.getKickMessageMissing())));
+            denyLogin(event, cfg, username, "missing_ticket", cfg.formatKickMessage("missing_ticket", username));
             return;
         }
 
@@ -178,7 +177,7 @@ public final class CentralCorpAuthGuardVelocity {
             response = AuthProtocol.decodeResponse(responseBytes);
         } catch (IllegalArgumentException e) {
             logger.warn("[CentralCorp Auth-Guard] Malformed response from '{}': {}", username, e.getMessage());
-            event.setResult(PreLoginEvent.PreLoginComponentResult.denied(Component.text(cfg.getKickMessageInvalid())));
+            denyLogin(event, cfg, username, "malformed_packet", cfg.formatKickMessage("malformed_packet", username));
             return;
         }
 
@@ -188,9 +187,15 @@ public final class CentralCorpAuthGuardVelocity {
             logger.info("[CentralCorp Auth-Guard] Verified '{}' (code={}, offline={}).",
                     username, result.getCode(), result.isOfflineVerified());
         } else {
-            logger.warn("[CentralCorp Auth-Guard] Denied '{}' (code={}).", username, result.getCode());
-            event.setResult(PreLoginEvent.PreLoginComponentResult.denied(Component.text(result.getMessage())));
+            denyLogin(event, cfg, username, result.getCode(), result.getMessage());
         }
+    }
+
+    private void denyLogin(PreLoginEvent event, AuthGuardConfig cfg, String username, String code, String rawReason) {
+        String safeUser = username != null ? username : "";
+        String reason = AuthGuardConfig.ensureNonEmptyMessage(rawReason, cfg.formatKickMessage(code, safeUser));
+        logger.warn("[CentralCorp Auth-Guard] Denied '{}' (code={}, reason='{}').", safeUser, code, reason);
+        event.setResult(PreLoginEvent.PreLoginComponentResult.denied(Component.text(reason)));
     }
 
     @Subscribe(order = PostOrder.FIRST)

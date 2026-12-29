@@ -198,7 +198,7 @@ public final class CentralCorpAuthGuard1710 {
         } catch (IllegalArgumentException e) {
             logger.warn("[CentralCorp Auth-Guard] Malformed response from '" + mp.getCommandSenderName()
                     + "': " + e.getMessage());
-            enqueueResult(mp, VerificationResult.deny("malformed_packet", cfg.getKickMessageInvalid()));
+            enqueueResult(mp, VerificationResult.deny("malformed_packet", cfg.formatKickMessage("malformed_packet", mp.getCommandSenderName())));
             return;
         }
 
@@ -230,7 +230,13 @@ public final class CentralCorpAuthGuard1710 {
         if (!freezeManager.isFrozen(uuid)) {
             return;
         }
-        byte[] resultBytes = AuthProtocol.encodeResult(result.isOk(), result.getCode(), result.getMessage());
+        String wireMessage = result.isOk()
+                ? result.getMessage()
+                : AuthGuardConfig.ensureNonEmptyMessage(
+                        result.getMessage(),
+                        verifier.getConfig().formatKickMessage(result.getCode(), mp.getCommandSenderName())
+                );
+        byte[] resultBytes = AuthProtocol.encodeResult(result.isOk(), result.getCode(), wireMessage);
         try {
             channel.sendTo(
                     new FMLProxyPacket(Unpooled.wrappedBuffer(resultBytes), AuthProtocol.CHANNEL_LEGACY),
@@ -248,9 +254,7 @@ public final class CentralCorpAuthGuard1710 {
         } else {
             freezeManager.remove(uuid);
             frozenPositions.remove(uuid);
-            logger.warn("[CentralCorp Auth-Guard] Denied '" + mp.getCommandSenderName()
-                    + "' (code=" + result.getCode() + ").");
-            mp.playerNetServerHandler.kickPlayerFromServer(result.getMessage());
+            safeKick(mp, result.getCode(), wireMessage);
         }
     }
 
@@ -288,8 +292,19 @@ public final class CentralCorpAuthGuard1710 {
             }
             freezeManager.remove(uuid);
             frozenPositions.remove(uuid);
-            logger.warn("[CentralCorp Auth-Guard] Kicked '" + mp.getCommandSenderName() + "' (code=auth_timeout).");
-            mp.playerNetServerHandler.kickPlayerFromServer(cfg.getKickMessageMissing());
+            safeKick(mp, "missing_ticket_timeout", cfg.formatKickMessage("missing_ticket_timeout", mp.getCommandSenderName()));
+        }
+    }
+
+    private void safeKick(EntityPlayerMP mp, String code, String rawReason) {
+        String reason = AuthGuardConfig.ensureNonEmptyMessage(
+                rawReason,
+                verifier.getConfig().formatKickMessage(code, mp.getCommandSenderName())
+        );
+        logger.warn("[CentralCorp Auth-Guard] Denied '" + mp.getCommandSenderName()
+                + "' (code=" + code + ", reason='" + reason + "').");
+        if (mp.playerNetServerHandler != null) {
+            mp.playerNetServerHandler.kickPlayerFromServer(reason);
         }
     }
 

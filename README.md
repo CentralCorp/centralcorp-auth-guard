@@ -77,6 +77,37 @@ allow_offline_fallback=true
 fail_closed_on_error=false
 ```
 
+### Customizable Disconnect / Kick Messages
+
+By default, `use_server_kick_messages=true` ensures server-side `kick_message_*` templates override any Panel/Plugin JSON `message`. Set `use_server_kick_messages=false` to prefer the Panel/Plugin JSON `message` when present (falling back to the templates below if missing, blank, or `"Disconnected"`).
+
+Supported placeholders:
+
+| Placeholder | Description |
+| :--- | :--- |
+| `{code}` | Machine error code (e.g. `missing_ticket_timeout`, `ticket_replayed`, `launcher_outdated`) |
+| `{username}` | Player's claimed Minecraft username |
+| `{instance}` | Configured server `instance` slug |
+| `{min_version}` | Configured `min_launcher_version` (defaults to `latest` when unset) |
+
+Available keys in `centralcorp-auth-guard.properties` (and JSON config):
+
+| Property Key | Mapped Error Codes | Default Message |
+| :--- | :--- | :--- |
+| `use_server_kick_messages` | — | `true` |
+| `kick_message_missing` | `missing_ticket`, `missing`, `missing_channel`, `no_ticket` | `Please launch the game using the official CentralCorp Launcher. [{code}]` |
+| `kick_message_timeout` | `missing_ticket_timeout`, `auth_timeout`, `*timeout*` | `No authentication response from client mod in time. Install CentralCorp Auth-Guard and keep the launcher running. [{code}]` |
+| `kick_message_invalid` | `invalid_proof`, `invalid_signature`, `malformed_ticket`, `malformed_packet`, `missing_challenge_state`, `unknown_key`, `instance_mismatch`, `username_mismatch`, `uuid_mismatch`, `ip_mismatch`, fallback | `Authentication failed ({code}). Please restart via the official CentralCorp Launcher.` |
+| `kick_message_expired` | `ticket_expired`, `*expired*` | `Your authentication ticket has expired ({code}). Please keep the launcher open or restart the game.` |
+| `kick_message_replayed` | `ticket_replayed`, `*replay*` | `Your authentication ticket was already used ({code}). Keep the launcher open or restart the game to reconnect.` |
+| `kick_message_outdated` | `launcher_outdated`, `outdated_launcher`, `*outdated*` | `Your CentralCorp Launcher is outdated ({code}). Please update to version {min_version} or newer.` |
+| `kick_message_manifest` | `invalid_build_manifest`, `invalid_build_hash`, `*manifest*`, `*build_hash*` | `Unofficial or modified launcher detected ({code}). Please download the official build.` |
+| `kick_message_panel_unreachable` | `panel_unreachable`, `*unreachable*` | `Authentication service temporarily unreachable ({code}). Please try again in a moment.` |
+| `kick_message_username_reserved` | `username_reserved_microsoft`, `*username_reserved*`, `*reserved_microsoft*` | `This username belongs to an official Microsoft account ({code}). Please sign in with Microsoft or choose another username.` |
+| `kick_message_banned` | `account_banned`, `banned`, `ban` | `Your account is banned from this server ({code}).` |
+| `kick_message_maintenance` | `maintenance`, `*maintenance*` | `This server is currently under maintenance ({code}).` |
+| `kick_message_not_whitelisted` | `not_whitelisted`, `*whitelist*` | `Your account is not whitelisted on this server ({code}).` |
+
 ## Building & Testing
 
 ```bash

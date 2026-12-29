@@ -156,14 +156,21 @@ public final class CentralCorpAuthGuardForge {
             AuthProtocol.Response response;
             try {
                 response = pending.responseFuture.get(timeoutMs, TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.ExecutionException e) {
+                pendingByConnection.remove(connection);
+                if (cfg.getMode() == AuthGuardConfig.Mode.PERMISSIVE) {
+                    LOGGER.info("[CentralCorp Auth-Guard] Allowing '{}' after malformed Auth-Guard response (PERMISSIVE).", username);
+                    return;
+                }
+                safeDisconnect(connection, username, "malformed_packet", cfg.formatKickMessage("malformed_packet", username));
+                return;
             } catch (Exception e) {
                 pendingByConnection.remove(connection);
                 if (cfg.getMode() == AuthGuardConfig.Mode.PERMISSIVE) {
                     LOGGER.info("[CentralCorp Auth-Guard] Allowing '{}' without Auth-Guard response (PERMISSIVE).", username);
                     return;
                 }
-                LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code=missing_ticket_timeout).", username);
-                connection.disconnect(Component.literal(cfg.getKickMessageMissing()));
+                safeDisconnect(connection, username, "missing_ticket_timeout", cfg.formatKickMessage("missing_ticket_timeout", username));
                 return;
             }
 
@@ -173,8 +180,7 @@ public final class CentralCorpAuthGuardForge {
                 if (cfg.getMode() == AuthGuardConfig.Mode.PERMISSIVE) {
                     return;
                 }
-                LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code=missing_challenge_state).", username);
-                connection.disconnect(Component.literal(cfg.getKickMessageInvalid()));
+                safeDisconnect(connection, username, "missing_challenge_state", cfg.formatKickMessage("missing_challenge_state", username));
                 return;
             }
 
@@ -183,13 +189,25 @@ public final class CentralCorpAuthGuardForge {
                 LOGGER.info("[CentralCorp Auth-Guard] Verified '{}' (code={}, offline={}).",
                         username, result.getCode(), result.isOfflineVerified());
             } else {
-                LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code={}).",
-                        username, result.getCode());
-                connection.disconnect(Component.literal(result.getMessage()));
+                safeDisconnect(connection, username, result.getCode(), result.getMessage());
             }
         }, executor);
 
         event.enqueueWork(verificationGate);
+    }
+
+    private void safeDisconnect(Connection connection, String username, String code, String rawReason) {
+        String reason = AuthGuardConfig.ensureNonEmptyMessage(
+                rawReason,
+                verifier.getConfig().formatKickMessage(code, username)
+        );
+        LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code={}, reason='{}').", username, code, reason);
+        if (connection != null && connection.isConnected()) {
+            connection.disconnect(Component.literal(reason));
+        } else {
+            LOGGER.warn("[CentralCorp Auth-Guard] Connection for '{}' already closed before disconnect (code={}).",
+                    username, code);
+        }
     }
 
     private void handleHelloAck(

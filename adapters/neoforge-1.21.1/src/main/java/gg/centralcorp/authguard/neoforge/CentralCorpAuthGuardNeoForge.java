@@ -106,16 +106,6 @@ public final class CentralCorpAuthGuardNeoForge {
             return;
         }
 
-        AuthProtocol.Challenge challenge = pendingChallenges.remove(context.connection());
-        AuthProtocol.Response response;
-        try {
-            response = AuthProtocol.decodeResponse(payload.data());
-        } catch (IllegalArgumentException e) {
-            LOGGER.warn("[CentralCorp Auth-Guard] Malformed NeoForge response payload: {}", e.getMessage());
-            context.disconnect(Component.literal(cfg.getKickMessageInvalid()));
-            return;
-        }
-
         String username = "";
         String uuid = null;
         if (context.listener() instanceof net.minecraft.server.network.ServerConfigurationPacketListenerImpl) {
@@ -127,6 +117,17 @@ public final class CentralCorpAuthGuardNeoForge {
                 uuid = profile.getId() != null ? profile.getId().toString() : null;
             }
         }
+
+        AuthProtocol.Challenge challenge = pendingChallenges.remove(context.connection());
+        AuthProtocol.Response response;
+        try {
+            response = AuthProtocol.decodeResponse(payload.data());
+        } catch (IllegalArgumentException e) {
+            LOGGER.warn("[CentralCorp Auth-Guard] Malformed NeoForge response payload from '{}': {}", username, e.getMessage());
+            safeDisconnect(context, username, "malformed_packet", cfg.formatKickMessage("malformed_packet", username));
+            return;
+        }
+
         String playerIp = extractIp(context.connection().getRemoteAddress());
         final String finalUsername = username;
         final String finalUuid = uuid;
@@ -139,12 +140,28 @@ public final class CentralCorpAuthGuardNeoForge {
                             finalUsername, result.getCode(), result.isOfflineVerified());
                     context.finishCurrentTask(TASK_TYPE);
                 } else {
-                    LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code={}).",
-                            finalUsername, result.getCode());
-                    context.disconnect(Component.literal(result.getMessage()));
+                    safeDisconnect(context, finalUsername, result.getCode(), result.getMessage());
                 }
             });
         }, executor);
+    }
+
+    private void safeDisconnect(IPayloadContext context, String username, String code, String rawReason) {
+        String reason = AuthGuardConfig.ensureNonEmptyMessage(
+                rawReason,
+                verifier.getConfig().formatKickMessage(code, username)
+        );
+        LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code={}, reason='{}').", username, code, reason);
+        context.disconnect(Component.literal(reason));
+    }
+
+    private void safeDisconnect(ServerConfigurationPacketListener listener, String username, String code, String rawReason) {
+        String reason = AuthGuardConfig.ensureNonEmptyMessage(
+                rawReason,
+                verifier.getConfig().formatKickMessage(code, username)
+        );
+        LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code={}, reason='{}').", username, code, reason);
+        listener.disconnect(Component.literal(reason));
     }
 
     private static String extractIp(SocketAddress addr) {
@@ -173,7 +190,14 @@ public final class CentralCorpAuthGuardNeoForge {
                     listener.finishCurrentTask(TASK_TYPE);
                     return;
                 }
-                listener.disconnect(Component.literal(cfg.getKickMessageMissing()));
+                String username = "";
+                if (listener instanceof net.minecraft.server.network.ServerConfigurationPacketListenerImpl) {
+                    GameProfile profile = ((net.minecraft.server.network.ServerConfigurationPacketListenerImpl) listener).getOwner();
+                    if (profile != null && profile.getName() != null) {
+                        username = profile.getName();
+                    }
+                }
+                safeDisconnect(listener, username, "missing_ticket", cfg.formatKickMessage("missing_ticket", username));
                 return;
             }
 
