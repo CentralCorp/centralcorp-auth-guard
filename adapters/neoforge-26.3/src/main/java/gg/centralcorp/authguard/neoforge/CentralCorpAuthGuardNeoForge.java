@@ -78,10 +78,8 @@ public final class CentralCorpAuthGuardNeoForge {
         registrar.configurationBidirectional(
                 AuthPayload.TYPE,
                 AuthPayload.STREAM_CODEC,
-                new net.neoforged.neoforge.network.handling.DirectionalPayloadHandler<>(
-                        CentralCorpAuthGuardNeoForgeClient::handleChallenge,
-                        this::handleResponse
-                )
+                this::handleResponse,
+                CentralCorpAuthGuardNeoForgeClient::handleChallenge
         );
     }
 
