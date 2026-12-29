@@ -52,6 +52,9 @@ public final class CentralCorpAuthGuardForgeClient {
             try {
                 AuthProtocol.Challenge challenge = AuthProtocol.decodeChallenge(challengeBytes);
                 responseBytes = TICKET_PROVIDER.buildResponse(challenge);
+                if (AuthProtocol.decodeResponse(responseBytes).getTicket().isEmpty()) {
+                    LOGGER.warn("[CentralCorp Auth-Guard] No valid ticket available for instance '{}' (initial ticket expired or launcher closed?).", challenge.getServerId());
+                }
             } catch (Exception e) {
                 LOGGER.warn("[CentralCorp Auth-Guard] Invalid Forge login challenge: {}", e.getMessage());
                 responseBytes = AuthProtocol.encodeResponse("", "", "");

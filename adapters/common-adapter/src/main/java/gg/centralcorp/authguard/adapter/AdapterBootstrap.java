@@ -56,7 +56,9 @@ public final class AdapterBootstrap {
     }
 
     public static ServerAuthVerifier createVerifier(Path configDir, Consumer<String> infoLogger, Consumer<String> warnLogger) {
-        return new ServerAuthVerifier(loadOrCreateConfig(configDir, infoLogger, warnLogger));
+        ServerAuthVerifier verifier = new ServerAuthVerifier(loadOrCreateConfig(configDir, infoLogger, warnLogger));
+        verifier.setWarnLogger(warnLogger);
+        return verifier;
     }
 
     /**

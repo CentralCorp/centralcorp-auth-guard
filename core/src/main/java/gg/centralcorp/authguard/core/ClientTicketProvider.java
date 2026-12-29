@@ -179,6 +179,11 @@ public final class ClientTicketProvider {
             return AuthProtocol.encodeResponse("", "", modHashHex != null ? modHashHex : "");
         }
         String proof = CryptoUtils.computeProof(challenge.getNonceHex(), ticket);
+        if (!ipcUrl.isEmpty() && !ipcToken.isEmpty()) {
+            synchronized (this) {
+                this.cachedTicket = null;
+            }
+        }
         return AuthProtocol.encodeResponse(ticket, proof, modHashHex != null ? modHashHex : "");
     }
 

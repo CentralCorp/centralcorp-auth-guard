@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 /**
@@ -26,6 +27,7 @@ public final class ServerAuthVerifier {
     private final JwksCache jwksCache;
     private final ReplayCache replayCache;
     private final LongSupplier epochSecondsSupplier;
+    private volatile Consumer<String> warnLogger;
 
     public ServerAuthVerifier(AuthGuardConfig config) {
         this(config, new JwksCache(config), new ReplayCache(), defaultClock());
@@ -48,6 +50,17 @@ public final class ServerAuthVerifier {
         this.jwksCache = jwksCache != null ? jwksCache : new JwksCache(config);
         this.replayCache = replayCache != null ? replayCache : new ReplayCache();
         this.epochSecondsSupplier = epochSecondsSupplier != null ? epochSecondsSupplier : defaultClock();
+    }
+
+    public void setWarnLogger(Consumer<String> warnLogger) {
+        this.warnLogger = warnLogger;
+    }
+
+    private void logWarn(String message) {
+        Consumer<String> logger = this.warnLogger;
+        if (logger != null) {
+            logger.accept("[CentralCorp Auth-Guard] " + message);
+        }
     }
 
     private static LongSupplier defaultClock() {
@@ -229,6 +242,13 @@ public final class ServerAuthVerifier {
 
             int status = conn.getResponseCode();
             if (status >= 500) {
+                logWarn("Online verify failed (HTTP " + status + ") at " + verifyUrl);
+                return OnlineAttempt.transientFailure();
+            }
+
+            if (status >= 300 && status < 400) {
+                String loc = conn.getHeaderField("Location");
+                logWarn("Online verify hit redirect (HTTP " + status + " -> " + (loc != null ? loc : "?") + ") at " + verifyUrl + " — use the final https:// URL directly.");
                 return OnlineAttempt.transientFailure();
             }
 
@@ -267,11 +287,15 @@ public final class ServerAuthVerifier {
             }
 
             if (status >= 400 && status < 500) {
-                String code = firstNonBlank(
+                String rawCode = firstNonBlank(
                         json != null ? MiniJson.getString(json, "error") : null,
                         json != null ? MiniJson.getString(json, "reason") : null,
-                        "verification_denied"
+                        ""
                 );
+                String code = rawCode.isEmpty() ? ("http_" + status) : rawCode;
+                if (rawCode.isEmpty()) {
+                    logWarn("Online verify rejected with HTTP " + status + " (non-JSON or missing error/reason) at " + verifyUrl);
+                }
                 String message = firstNonBlank(
                         json != null ? MiniJson.getString(json, "message") : null,
                         kickMessageForCode(code)
@@ -279,9 +303,11 @@ public final class ServerAuthVerifier {
                 return OnlineAttempt.definitive(VerificationResult.deny(code, message));
             }
 
-            // Unexpected non-200/non-4xx/non-5xx status
+            // Unexpected non-200/non-3xx/non-4xx/non-5xx status
+            logWarn("Online verify returned unexpected HTTP " + status + " at " + verifyUrl);
             return OnlineAttempt.transientFailure();
         } catch (IOException e) {
+            logWarn("Online verify IO error at " + verifyUrl + ": " + e.getClass().getSimpleName() + ": " + e.getMessage());
             return OnlineAttempt.transientFailure();
         } finally {
             if (conn != null) {
