@@ -356,15 +356,18 @@ public final class ServerAuthVerifier {
             return VerificationResult.deny("username_mismatch", config.formatKickMessage("username_mismatch", claimedUsername), payload);
         }
 
-        // 5. UUID match (required for microsoft provider, enforced whenever claimedUuid is provided)
+        // 5. UUID match (accept null/empty or OfflinePlayer v3 UUID used by online-mode=false hybrid servers;
+        //    still strictly reject any other mismatched UUID)
         String ticketUuid = CryptoUtils.canonicalUuid(payload.getSub());
         if (claimedUuidOrNull != null && !claimedUuidOrNull.trim().isEmpty()) {
             String providedUuid = CryptoUtils.canonicalUuid(claimedUuidOrNull);
-            if (!CryptoUtils.constantTimeEquals(ticketUuid, providedUuid)) {
+            String offlineUuid = java.util.UUID.nameUUIDFromBytes(
+                    ("OfflinePlayer:" + claimedUsername).getBytes(StandardCharsets.UTF_8)
+            ).toString().toLowerCase(Locale.ROOT);
+            if (!CryptoUtils.constantTimeEquals(ticketUuid, providedUuid)
+                    && !CryptoUtils.constantTimeEquals(offlineUuid, providedUuid)) {
                 return VerificationResult.deny("uuid_mismatch", config.formatKickMessage("uuid_mismatch", claimedUsername), payload);
             }
-        } else if ("microsoft".equalsIgnoreCase(payload.getProvider())) {
-            return VerificationResult.deny("uuid_mismatch", config.formatKickMessage("uuid_mismatch", claimedUsername), payload);
         }
 
         // 6. Minimum launcher version floor (if configured)
