@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[40,)"
+license="PolyForm-Noncommercial-1.0.0"
+
+[[mods]]
+modId="centralcorp_auth_guard"
+version="1.0.0"
+displayName="CentralCorp Auth-Guard"
+description="CentralCorp Auth-Guard v1 (cc-ag-v1) pre-join cryptographic ticket verification for Minecraft."
+authors="CentralCorp"
+
+[[dependencies.centralcorp_auth_guard]]
+modId="forge"
+mandatory=true
+versionRange="[40,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.centralcorp_auth_guard]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.18.2,1.19)"
+ordering="NONE"
+side="BOTH"

@@ -25,102 +25,6 @@ jobs:
           gradle-version: '8.8'
       - name: Build and test core + common-adapter
         run: gradle :core:build :adapters:common-adapter:build --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
-          name: jar-core
-          path: |
-            core/build/libs/*.jar
-            adapters/common-adapter/build/libs/*.jar
-            !core/build/libs/*-sources.jar
-            !core/build/libs/*-javadoc.jar
-
-  fabric-1_21_1:
-    name: Adapter Fabric 1.21.1
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.8'
-      - name: Build Fabric 1.21.1 adapter
-        working-directory: adapters/fabric-1.21.1
-        run: gradle build --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
-          name: jar-fabric-1.21.1
-          path: |
-            adapters/fabric-1.21.1/build/libs/*.jar
-            !adapters/fabric-1.21.1/build/libs/*-sources.jar
-
-  fabric-1_20_1:
-    name: Adapter Fabric 1.20.1
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.8'
-      - name: Build Fabric 1.20.1 adapter
-        working-directory: adapters/fabric-1.20.1
-        run: gradle build --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
-          name: jar-fabric-1.20.1
-          path: |
-            adapters/fabric-1.20.1/build/libs/*.jar
-            !adapters/fabric-1.20.1/build/libs/*-sources.jar
-
-  neoforge-1_21_1:
-    name: Adapter NeoForge 1.21.1
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.8'
-      - name: Build NeoForge 1.21.1 adapter
-        working-directory: adapters/neoforge-1.21.1
-        run: gradle build --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
-          name: jar-neoforge-1.21.1
-          path: |
-            adapters/neoforge-1.21.1/build/libs/*.jar
-            !adapters/neoforge-1.21.1/build/libs/*-sources.jar
-
-  forge-1_20_1:
-    name: Adapter Forge 1.20.1
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.8'
-      - name: Build Forge 1.20.1 adapter
-        working-directory: adapters/forge-1.20.1
-        run: gradle build --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
-          name: jar-forge-1.20.1
-          path: |
-            adapters/forge-1.20.1/build/libs/*.jar
-            !adapters/forge-1.20.1/build/libs/*-sources.jar
 
   plugins:
     name: Plugins (Velocity, Paper, BungeeCord)
@@ -144,35 +48,100 @@ jobs:
             plugins/paper/build/libs/*.jar
             plugins/bungeecord/build/libs/*.jar
 
-  forge-1_16_5:
-    name: Adapter Forge 1.16.5
+  fabric:
+    name: Fabric (${{ matrix.mc }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mc: '1.16.5',  java: '17', extra_java: '8',  gradle: '8.8' }
+          - { mc: '1.18.2',  java: '17', extra_java: '',   gradle: '8.8' }
+          - { mc: '1.19.2',  java: '17', extra_java: '',   gradle: '8.8' }
+          - { mc: '1.19.4',  java: '17', extra_java: '',   gradle: '8.8' }
+          - { mc: '1.20.1',  java: '17', extra_java: '',   gradle: '8.8' }
+          - { mc: '1.20.4',  java: '17', extra_java: '',   gradle: '8.8' }
+          - { mc: '1.20.6',  java: '21', extra_java: '',   gradle: '8.8' }
+          - { mc: '1.21.1',  java: '21', extra_java: '',   gradle: '8.8' }
+          - { mc: '1.21.4',  java: '21', extra_java: '',   gradle: '8.8' }
+          - { mc: '1.21.8',  java: '21', extra_java: '',   gradle: '8.8' }
+          - { mc: '1.21.11', java: '21', extra_java: '',   gradle: '8.14' }
+          - { mc: '26.1.2',  java: '25', extra_java: '',   gradle: '9.4.1' }
+          - { mc: '26.2',    java: '25', extra_java: '',   gradle: '9.4.1' }
+          - { mc: '26.3',    java: '25', extra_java: '',   gradle: '9.4.1' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        if: matrix.extra_java != ''
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.extra_java }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ matrix.gradle }}
+      - name: Build Fabric ${{ matrix.mc }} adapter
+        working-directory: adapters/fabric-${{ matrix.mc }}
+        run: gradle build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-fabric-${{ matrix.mc }}
+          path: |
+            adapters/fabric-${{ matrix.mc }}/build/libs/*.jar
+            !adapters/fabric-${{ matrix.mc }}/build/libs/*-sources.jar
+            !adapters/fabric-${{ matrix.mc }}/build/libs/*-javadoc.jar
+            !adapters/fabric-${{ matrix.mc }}/build/libs/*-dev.jar
+
+  neoforge:
+    name: NeoForge (${{ matrix.mc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mc: '1.20.4',  java: '17', gradle: '8.8' }
+          - { mc: '1.20.6',  java: '21', gradle: '8.8' }
+          - { mc: '1.21.1',  java: '21', gradle: '8.8' }
+          - { mc: '1.21.4',  java: '21', gradle: '8.8' }
+          - { mc: '1.21.5',  java: '21', gradle: '8.8' }
+          - { mc: '1.21.8',  java: '21', gradle: '8.8' }
+          - { mc: '1.21.11', java: '21', gradle: '8.14' }
+          - { mc: '26.1.2',  java: '25', gradle: '9.4.1' }
+          - { mc: '26.2',    java: '25', gradle: '9.4.1' }
+          - { mc: '26.3',    java: '25', gradle: '9.4.1' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '8'
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+          java-version: ${{ matrix.java }}
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.8'
-      - name: Build Forge 1.16.5 adapter
-        working-directory: adapters/forge-1.16.5
+          gradle-version: ${{ matrix.gradle }}
+      - name: Build NeoForge ${{ matrix.mc }} adapter
+        working-directory: adapters/neoforge-${{ matrix.mc }}
         run: gradle build --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: jar-forge-1.16.5
+          name: jar-neoforge-${{ matrix.mc }}
           path: |
-            adapters/forge-1.16.5/build/libs/*.jar
-            !adapters/forge-1.16.5/build/libs/*-sources.jar
+            adapters/neoforge-${{ matrix.mc }}/build/libs/*.jar
+            !adapters/neoforge-${{ matrix.mc }}/build/libs/*-sources.jar
+            !adapters/neoforge-${{ matrix.mc }}/build/libs/*-javadoc.jar
+            !adapters/neoforge-${{ matrix.mc }}/build/libs/*-dev.jar
 
-  legacy-1_12_2:
-    name: Adapter Forge 1.12.2
+  forge-legacy:
+    name: Forge Legacy (${{ matrix.mc }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mc: '1.7.10', dir: 'legacy-1.7.10' }
+          - { mc: '1.12.2', dir: 'legacy-1.12.2' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -188,48 +157,64 @@ jobs:
           gradle-version: '8.8'
       - name: Build core and common-adapter JARs
         run: gradle :core:jar :adapters:common-adapter:jar --no-daemon
-      - name: Build Forge 1.12.2 adapter
-        working-directory: adapters/legacy-1.12.2
+      - name: Build Forge ${{ matrix.mc }} adapter
+        working-directory: adapters/${{ matrix.dir }}
         run: gradle build --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: jar-forge-1.12.2
+          name: jar-forge-${{ matrix.mc }}
           path: |
-            adapters/legacy-1.12.2/build/libs/*.jar
-            !adapters/legacy-1.12.2/build/libs/*-sources.jar
+            adapters/${{ matrix.dir }}/build/libs/*.jar
+            !adapters/${{ matrix.dir }}/build/libs/*-sources.jar
+            !adapters/${{ matrix.dir }}/build/libs/*-javadoc.jar
+            !adapters/${{ matrix.dir }}/build/libs/*-dev.jar
 
-  legacy-1_7_10:
-    name: Adapter Forge 1.7.10
+  forge:
+    name: Forge (${{ matrix.mc }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mc: '1.16.5', java: '17', extra_java: '8', gradle: '8.8' }
+          - { mc: '1.18.2', java: '17', extra_java: '',  gradle: '8.8' }
+          - { mc: '1.19.2', java: '17', extra_java: '',  gradle: '8.8' }
+          - { mc: '1.19.4', java: '17', extra_java: '',  gradle: '8.8' }
+          - { mc: '1.20.1', java: '17', extra_java: '',  gradle: '8.8' }
+          - { mc: '1.20.4', java: '17', extra_java: '',  gradle: '8.8' }
+          - { mc: '1.21.1', java: '21', extra_java: '',  gradle: '8.8' }
+          - { mc: '1.21.4', java: '21', extra_java: '',  gradle: '8.8' }
+          - { mc: '1.21.8', java: '21', extra_java: '',  gradle: '8.8' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
+        if: matrix.extra_java != ''
         with:
           distribution: temurin
-          java-version: '8'
+          java-version: ${{ matrix.extra_java }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: ${{ matrix.java }}
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.8'
-      - name: Build core and common-adapter JARs
-        run: gradle :core:jar :adapters:common-adapter:jar --no-daemon
-      - name: Build Forge 1.7.10 adapter
-        working-directory: adapters/legacy-1.7.10
+          gradle-version: ${{ matrix.gradle }}
+      - name: Build Forge ${{ matrix.mc }} adapter
+        working-directory: adapters/forge-${{ matrix.mc }}
         run: gradle build --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: jar-forge-1.7.10
+          name: jar-forge-${{ matrix.mc }}
           path: |
-            adapters/legacy-1.7.10/build/libs/*.jar
-            !adapters/legacy-1.7.10/build/libs/*-sources.jar
+            adapters/forge-${{ matrix.mc }}/build/libs/*.jar
+            !adapters/forge-${{ matrix.mc }}/build/libs/*-sources.jar
+            !adapters/forge-${{ matrix.mc }}/build/libs/*-javadoc.jar
+            !adapters/forge-${{ matrix.mc }}/build/libs/*-dev.jar
 
   release:
-    name: Publish GitHub Release
+    name: Publish GitHub Release (End-User JARs Only)
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ core, fabric-1_21_1, fabric-1_20_1, neoforge-1_21_1, forge-1_20_1, plugins, forge-1_16_5, legacy-1_12_2, legacy-1_7_10 ]
+    needs: [ core, plugins, fabric, neoforge, forge-legacy, forge ]
     runs-on: ubuntu-latest
     steps:
       - name: Download all built JARs
@@ -239,17 +224,37 @@ jobs:
           path: dist-jars
           merge-multiple: true
 
-      - name: Flatten JARs and Generate SHA256SUMS.txt
+      - name: Select End-User Ready-to-Use JARs and Generate SHA256SUMS.txt
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p release-files
-          find dist-jars -type f -name '*.jar' -exec cp {} release-files/ \;
+
+          # Copy all candidate JARs, excluding dev libraries and intermediate artifacts
+          while IFS= read -r -d '' jar; do
+            base="$(basename "$jar")"
+            case "$base" in
+              centralcorp-auth-guard-core-*.jar) continue ;;
+              centralcorp-auth-guard-common-adapter-*.jar) continue ;;
+              *-dev.jar|*-sources.jar|*-javadoc.jar) continue ;;
+            esac
+            cp "$jar" "release-files/$base"
+          done < <(find dist-jars -type f -name '*.jar' -print0)
+
+          # For jarJar Forge builds that produce both a thin *.jar and a fat *-all.jar,
+          # keep ONLY the self-contained *-all.jar renamed cleanly to *.jar
           cd release-files
-          ls -lh
+          for fat in *-all.jar; do
+            [ -e "$fat" ] || continue
+            clean="${fat%-all.jar}.jar"
+            mv -f "$fat" "$clean"
+          done
+
+          ls -lh *.jar
           sha256sum *.jar > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Publish Release Assets
+      - name: Attach End-User JARs to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           prerelease: ${{ contains(github.ref_name, '-') }}

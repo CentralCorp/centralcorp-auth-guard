@@ -1,0 +1,37 @@
+plugins {
+    id("net.neoforged.moddev") version "2.0.152"
+}
+
+version = property("mod_version").toString()
+group = property("maven_group").toString()
+
+base {
+    archivesName.set(property("archives_base_name").toString())
+}
+
+repositories {
+    mavenCentral()
+    maven("https://maven.neoforged.net/releases")
+}
+
+neoForge {
+    version = property("neo_version").toString()
+}
+
+dependencies {
+    implementation("gg.centralcorp.authguard:core:1.0.0")
+    implementation("gg.centralcorp.authguard:common-adapter:1.0.0")
+    jarJar("gg.centralcorp.authguard:core:[1.0.0,2.0.0)")
+    jarJar("gg.centralcorp.authguard:common-adapter:[1.0.0,2.0.0)")
+}
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(21))
+    }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(21)
+    options.encoding = "UTF-8"
+}
