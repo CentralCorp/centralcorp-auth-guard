@@ -20,7 +20,7 @@ public final class CentralCorpAuthGuardNeoForgeClient {
     }
 
     public static void handleChallenge(
-            CentralCorpAuthGuardNeoForge.AuthChallengePayload payload,
+            CentralCorpAuthGuardNeoForge.AuthPayload payload,
             IPayloadContext context
     ) {
         TICKET_PROVIDER.loadInitialFileIfNeeded();
@@ -34,7 +34,7 @@ public final class CentralCorpAuthGuardNeoForgeClient {
                 responseBytes = AuthProtocol.encodeResponse("", "", "");
             }
             byte[] finalBytes = responseBytes;
-            context.enqueueWork(() -> context.reply(new CentralCorpAuthGuardNeoForge.AuthResponsePayload(finalBytes)));
+            context.enqueueWork(() -> context.reply(new CentralCorpAuthGuardNeoForge.AuthPayload(finalBytes)));
         });
     }
 }

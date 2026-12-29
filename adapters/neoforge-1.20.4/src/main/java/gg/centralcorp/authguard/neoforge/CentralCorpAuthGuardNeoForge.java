@@ -73,7 +73,7 @@ public final class CentralCorpAuthGuardNeoForge {
     }
 
     private void registerPayloads(RegisterPayloadHandlerEvent event) {
-        IPayloadRegistrar registrar = event.registrar(MOD_ID).versioned("1").optional();
+        IPayloadRegistrar registrar = event.registrar("centralcorp").versioned("1").optional();
         registrar.configuration(
                 CHANNEL,
                 AuthPayload::new,

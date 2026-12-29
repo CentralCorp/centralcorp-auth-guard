@@ -75,15 +75,13 @@ public final class CentralCorpAuthGuardNeoForge {
 
     private void registerPayloads(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar("1").optional();
-        registrar.configurationToClient(
-                AuthChallengePayload.TYPE,
-                AuthChallengePayload.STREAM_CODEC,
-                CentralCorpAuthGuardNeoForgeClient::handleChallenge
-        );
-        registrar.configurationToServer(
-                AuthResponsePayload.TYPE,
-                AuthResponsePayload.STREAM_CODEC,
-                this::handleResponse
+        registrar.configurationBidirectional(
+                AuthPayload.TYPE,
+                AuthPayload.STREAM_CODEC,
+                new net.neoforged.neoforge.network.handling.DirectionalPayloadHandler<>(
+                        CentralCorpAuthGuardNeoForgeClient::handleChallenge,
+                        this::handleResponse
+                )
         );
     }
 
@@ -95,7 +93,7 @@ public final class CentralCorpAuthGuardNeoForge {
         event.register(new AuthGuardConfigurationTask(event.getListener()));
     }
 
-    private void handleResponse(AuthResponsePayload payload, IPayloadContext context) {
+    private void handleResponse(AuthPayload payload, IPayloadContext context) {
         AuthGuardConfig cfg = verifier.getConfig();
         if (cfg.getMode() == AuthGuardConfig.Mode.OFF) {
             context.finishCurrentTask(TASK_TYPE);
@@ -175,7 +173,7 @@ public final class CentralCorpAuthGuardNeoForge {
         @Override
         public void run(Consumer<CustomPacketPayload> sender) {
             AuthGuardConfig cfg = verifier.getConfig();
-            if (!listener.hasChannel(AuthChallengePayload.TYPE)) {
+            if (!listener.hasChannel(AuthPayload.TYPE)) {
                 if (cfg.getMode() == AuthGuardConfig.Mode.PERMISSIVE) {
                     LOGGER.info("[CentralCorp Auth-Guard] Allowing client without Auth-Guard channel (PERMISSIVE).");
                     listener.finishCurrentTask(TASK_TYPE);
@@ -199,7 +197,7 @@ public final class CentralCorpAuthGuardNeoForge {
                     challenge.getServerId(),
                     challenge.getMode()
             );
-            sender.accept(new AuthChallengePayload(encoded));
+            sender.accept(new AuthPayload(encoded));
         }
 
         @Override
@@ -208,9 +206,9 @@ public final class CentralCorpAuthGuardNeoForge {
         }
     }
 
-    public record AuthChallengePayload(byte[] data) implements CustomPacketPayload {
-        public static final Type<AuthChallengePayload> TYPE = new Type<>(CHANNEL);
-        public static final StreamCodec<FriendlyByteBuf, AuthChallengePayload> STREAM_CODEC =
+    public record AuthPayload(byte[] data) implements CustomPacketPayload {
+        public static final Type<AuthPayload> TYPE = new Type<>(CHANNEL);
+        public static final StreamCodec<FriendlyByteBuf, AuthPayload> STREAM_CODEC =
                 StreamCodec.of(
                         (buf, payload) -> {
                             buf.writeVarInt(payload.data.length);
@@ -219,36 +217,11 @@ public final class CentralCorpAuthGuardNeoForge {
                         buf -> {
                             int len = buf.readVarInt();
                             if (len < 0 || len > AuthProtocol.MAX_PACKET_SIZE) {
-                                throw new IllegalArgumentException("Oversized Auth-Guard challenge: " + len);
+                                throw new IllegalArgumentException("Oversized Auth-Guard packet: " + len);
                             }
                             byte[] bytes = new byte[len];
                             buf.readBytes(bytes);
-                            return new AuthChallengePayload(bytes);
-                        }
-                );
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
-    }
-
-    public record AuthResponsePayload(byte[] data) implements CustomPacketPayload {
-        public static final Type<AuthResponsePayload> TYPE = new Type<>(CHANNEL);
-        public static final StreamCodec<FriendlyByteBuf, AuthResponsePayload> STREAM_CODEC =
-                StreamCodec.of(
-                        (buf, payload) -> {
-                            buf.writeVarInt(payload.data.length);
-                            buf.writeBytes(payload.data);
-                        },
-                        buf -> {
-                            int len = buf.readVarInt();
-                            if (len < 0 || len > AuthProtocol.MAX_PACKET_SIZE) {
-                                throw new IllegalArgumentException("Oversized Auth-Guard response: " + len);
-                            }
-                            byte[] bytes = new byte[len];
-                            buf.readBytes(bytes);
-                            return new AuthResponsePayload(bytes);
+                            return new AuthPayload(bytes);
                         }
                 );
 
