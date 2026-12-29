@@ -98,15 +98,15 @@ public final class CentralCorpAuthGuardForge {
         ServerStoppingEvent.BUS.addListener(this::onServerStopping);
         PlayerEvent.PlayerLoggedInEvent.BUS.addListener(this::onPlayerLogin);
         PlayerEvent.PlayerLoggedOutEvent.BUS.addListener(this::onPlayerLogout);
-        ServerChatEvent.BUS.addListener(e -> isFrozen(e.getPlayer()));
-        CommandEvent.BUS.addListener(e -> e.getParseResults().getContext().getSource().getEntity() instanceof ServerPlayer sp && freezeManager.isFrozen(sp.getUUID()));
-        BlockEvent.BreakEvent.BUS.addListener(e -> isFrozen(e.getPlayer()));
-        BlockEvent.EntityPlaceEvent.BUS.addListener(e -> isFrozen(e.getEntity()));
-        PlayerInteractEvent.LeftClickBlock.BUS.addListener(e -> isFrozen(e.getEntity()));
-        PlayerInteractEvent.RightClickBlock.BUS.addListener(e -> isFrozen(e.getEntity()));
-        PlayerInteractEvent.RightClickItem.BUS.addListener(e -> isFrozen(e.getEntity()));
-        AttackEntityEvent.BUS.addListener(e -> isFrozen(e.getEntity()));
-        ItemTossEvent.BUS.addListener(e -> isFrozen(e.getPlayer()));
+        ServerChatEvent.BUS.addListener((java.util.function.Predicate<ServerChatEvent>) e -> isFrozen(e.getPlayer()));
+        CommandEvent.BUS.addListener((java.util.function.Predicate<CommandEvent>) e -> e.getParseResults().getContext().getSource().getEntity() instanceof ServerPlayer sp && freezeManager.isFrozen(sp.getUUID()));
+        BlockEvent.BreakEvent.BUS.addListener((java.util.function.Predicate<BlockEvent.BreakEvent>) e -> isFrozen(e.getPlayer()));
+        BlockEvent.EntityPlaceEvent.BUS.addListener((java.util.function.Predicate<BlockEvent.EntityPlaceEvent>) e -> isFrozen(e.getEntity()));
+        PlayerInteractEvent.LeftClickBlock.BUS.addListener((java.util.function.Predicate<PlayerInteractEvent.LeftClickBlock>) e -> isFrozen(e.getEntity()));
+        PlayerInteractEvent.RightClickBlock.BUS.addListener((java.util.function.Predicate<PlayerInteractEvent.RightClickBlock>) e -> isFrozen(e.getEntity()));
+        PlayerInteractEvent.RightClickItem.BUS.addListener((java.util.function.Predicate<PlayerInteractEvent.RightClickItem>) e -> isFrozen(e.getEntity()));
+        AttackEntityEvent.BUS.addListener((java.util.function.Predicate<AttackEntityEvent>) e -> isFrozen(e.getEntity()));
+        ItemTossEvent.BUS.addListener((java.util.function.Predicate<ItemTossEvent>) e -> isFrozen(e.getPlayer()));
 
         this.scheduler.scheduleAtFixedRate(this::sweepTimeouts, 1L, 1L, TimeUnit.SECONDS);
         LOGGER.info("[CentralCorp Auth-Guard] Forge 1.21.8 adapter initialized on {}.", CHANNEL_NAME);
