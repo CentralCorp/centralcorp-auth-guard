@@ -14,6 +14,8 @@ import net.minecraft.server.network.ServerLoginPacketListenerImpl;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.network.HandshakeHandler;
 import net.minecraftforge.network.NetworkDirection;
@@ -66,6 +68,13 @@ public final class CentralCorpAuthGuardForge {
         );
         this.executor = AdapterBootstrap.createVerificationExecutor(4);
 
+        FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onCommonSetup);
+
+        MinecraftForge.EVENT_BUS.addListener(this::onServerStopping);
+        LOGGER.info("[CentralCorp Auth-Guard] Forge 1.18.2 LOGIN handshake adapter initialized on {}.", CHANNEL_NAME);
+    }
+
+    private void onCommonSetup(FMLCommonSetupEvent event) {
         int id = 0;
         CHANNEL.messageBuilder(HelloPacket.class, id++, NetworkDirection.LOGIN_TO_CLIENT)
                 .loginIndex(HelloPacket::getLoginIndex, HelloPacket::setLoginIndex)
@@ -95,9 +104,7 @@ public final class CentralCorpAuthGuardForge {
                 .decoder(ResponsePacket::decode)
                 .consumer(this::handleResponse)
                 .add();
-
-        MinecraftForge.EVENT_BUS.addListener(this::onServerStopping);
-        LOGGER.info("[CentralCorp Auth-Guard] Forge 1.18.2 LOGIN handshake adapter initialized on {}.", CHANNEL_NAME);
+        LOGGER.info("[CentralCorp Auth-Guard] Forge 1.18.2 LOGIN handshake messages registered on {}.", CHANNEL_NAME);
     }
 
     private List<Pair<String, HelloPacket>> buildHelloPackets(boolean isLocal) {
