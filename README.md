@@ -6,20 +6,16 @@ Ensures players joining protected Minecraft servers launched from the official *
 
 ## Compatibility & Status Matrix
 
-| Version / Platform | Channel | Phase | Status | Notes |
+Every GitHub Release publishes **only ready-to-use end-user JARs** (38 JARs + `SHA256SUMS.txt` — `core`, `common-adapter`, `-dev.jar`, and thin non-`jarJar` JARs are excluded, and Forge `*-all.jar` artifacts are renamed cleanly to `centralcorp-auth-guard-forge-<mc>-1.0.0.jar`).
+
+| Loader / Platform | Supported Versions | Java | Verification Phase | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `core/` (Java 8) | N/A | Library | Compiled + Tested | Zero runtime deps; RFC 8032 Ed25519, `AuthProtocol`, `ServerAuthVerifier`, `ClientTicketProvider`, `LegacyFreezeManager`, JUnit 5 suite. |
-| `adapters/common-adapter/` (Java 8) | N/A | Shared | Compiled | Shared `centralcorp-auth-guard.properties` bootstrap & daemon verification executor. |
-| **Velocity 3.3+ / 3.4** (`plugins/velocity/`) | `centralcorp:auth` | `LOGIN` (`PreLoginEvent` + `LoginPhaseConnection`) | **Compiled Live** | True pre-world login gating before backend connect; applies canonical `GameProfile` in `online-mode=false`. Recommended for Paper networks. |
-| **Paper 1.21+** (`plugins/paper/`) | `centralcorp:auth` | Post-login freeze (`LegacyFreezeManager`) | **Compiled Live** | Blinds, grants invulnerability, and cancels move/chat/commands/break/place/interact/inventory/drop/pickup/PVP until verified or timed out (`auth_timeout_seconds`, default `8`). Prefer Velocity in front of Paper for true pre-world gating. |
-| **BungeeCord 1.21** (`plugins/bungeecord/`) | `centralcorp:auth` | Post-login freeze (`LegacyFreezeManager`) | **Compiled Live** | Starts timeout on `PostLoginEvent`, delivers challenge on backend connect, blocks chat/commands/server switches while frozen, disconnects on failure/timeout. |
-| **Fabric 1.21.1** (`adapters/fabric-1.21.1/`) | `centralcorp:auth` | `LOGIN` (`ServerLoginNetworking`) | Compiled (Phase 3) | Java 21; async `LoginSynchronizer.waitFor(...)`. |
-| **Fabric 1.20.1** (`adapters/fabric-1.20.1/`) | `centralcorp:auth` | `LOGIN` (`ServerLoginNetworking`) | Compiled (Phase 3) | Java 17; async `LoginSynchronizer.waitFor(...)`. |
-| **NeoForge 1.21.1** (`adapters/neoforge-1.21.1/`) | `centralcorp:auth` | `CONFIGURATION` (`ICustomConfigurationTask`) | Compiled (Phase 3) | Java 21; `RegisterPayloadHandlersEvent` + `RegisterConfigurationTasksEvent`. |
-| **Forge 1.20.1** (`adapters/forge-1.20.1/`) | `centralcorp:auth` | `LOGIN` (`PlayerNegotiationEvent`) | Compiled (Phase 3) | Java 17; `SimpleChannel` async pre-join gate. |
-| **Forge 1.16.5** (`adapters/forge-1.16.5/`) | `centralcorp:auth` | `LOGIN` (`FMLHandshakeHandler` / `SimpleChannel`) | CI-Ready | Java 8; ForgeGradle 5.1; race-free `Hello -> HelloAck -> Challenge -> Response` LOGIN exchange bound per `NetworkManager`. |
-| **Forge 1.12.2** (`adapters/legacy-1.12.2/`) | `cc_auth` | Post-login freeze (`LegacyFreezeManager`) | CI-Ready | Java 8; RetroFuturaGradle 1.4.2; strict event cancellation + position lock + server-tick timeout sweep. |
-| **Forge 1.7.10** (`adapters/legacy-1.7.10/`) | `cc_auth` | Post-login freeze (`LegacyFreezeManager`) | CI-Ready | Java 8; RetroFuturaGradle 1.4.2; `<= 20`-char `FMLProxyPacket` channel; main-thread queue drained on `ServerTickEvent`. |
+| **Fabric** (14) | `1.16.5`, `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.4`, `1.21.8`, `1.21.11`, `26.1.2`, `26.2`, `26.3` | 8 (`1.16.5`), 17 (`1.18.2–1.20.4`), 21 (`1.20.6–1.21.11`), 25 (`26.x`) | Pre-world `LOGIN` query (`centralcorp:auth`) | **CI Green (14/14)** |
+| **NeoForge** (10) | `1.20.4`, `1.20.6`, `1.21.1`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.11`, `26.1.2`, `26.2`, `26.3` | 17 (`1.20.4`), 21 (`1.20.6–1.21.11`), 25 (`26.x`) | Pre-world `CONFIGURATION` task (`centralcorp:auth`) | **CI Green (10/10)** |
+| **Forge** (11) | `1.7.10`, `1.12.2`, `1.16.5`, `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.4`, `1.21.1`, `1.21.4`, `1.21.8` | 8 (`1.7.10–1.16.5`), 17 (`1.18.2–1.20.4`), 21 (`1.21.x`) | Post-login freeze (`1.7.10`, `1.12.2`, `1.20.4–1.21.8`) / Pre-world `LOGIN` (`1.16.5–1.20.1`) | **CI Green (11/11)** |
+| **Velocity** | `3.3+ / 3.4` | 21 | Pre-world `LOGIN` (`PreLoginEvent`) | **CI Green** |
+| **Paper** | `1.21+` | 21 | Post-login freeze (`LegacyFreezeManager`) | **CI Green** |
+| **BungeeCord** | `1.21` | 21 | Post-login freeze (`LegacyFreezeManager`) | **CI Green** |
 
 > **Security Recommendation for Paper Networks:** Because Bukkit/Paper plugins only receive plugin messages after `PlayerJoinEvent`, standalone Paper uses `LegacyFreezeManager` post-login gating. For **true pre-world login gating** (blocking unauthenticated players before any world chunk or entity packet is sent), run the **Velocity plugin** in front of Paper with Velocity modern forwarding enabled.
 
