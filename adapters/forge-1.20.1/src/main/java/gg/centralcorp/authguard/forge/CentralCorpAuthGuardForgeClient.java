@@ -6,6 +6,8 @@ import net.minecraftforge.network.NetworkEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 
 /**
@@ -15,8 +17,26 @@ public final class CentralCorpAuthGuardForgeClient {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("CentralCorpAuthGuardClient");
     private static final ClientTicketProvider TICKET_PROVIDER = new ClientTicketProvider();
+    private static final ExecutorService CLIENT_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "cc-auth-guard-client");
+        t.setDaemon(true);
+        return t;
+    });
 
     private CentralCorpAuthGuardForgeClient() {
+    }
+
+    public static void handleHello(
+            CentralCorpAuthGuardForge.HelloPacket packet,
+            Supplier<NetworkEvent.Context> ctxSupplier
+    ) {
+        NetworkEvent.Context ctx = ctxSupplier.get();
+        ctx.setPacketHandled(true);
+        TICKET_PROVIDER.loadInitialFileIfNeeded();
+        CentralCorpAuthGuardForge.CHANNEL.reply(
+                new CentralCorpAuthGuardForge.HelloAckPacket(),
+                ctx
+        );
     }
 
     public static void handleChallenge(
@@ -25,20 +45,22 @@ public final class CentralCorpAuthGuardForgeClient {
     ) {
         NetworkEvent.Context ctx = ctxSupplier.get();
         ctx.setPacketHandled(true);
-        TICKET_PROVIDER.loadInitialFileIfNeeded();
+        byte[] challengeBytes = packet.data;
 
-        byte[] responseBytes;
-        try {
-            AuthProtocol.Challenge challenge = AuthProtocol.decodeChallenge(packet.data);
-            responseBytes = TICKET_PROVIDER.buildResponse(challenge);
-        } catch (IllegalArgumentException e) {
-            LOGGER.warn("[CentralCorp Auth-Guard] Invalid Forge login challenge: {}", e.getMessage());
-            responseBytes = AuthProtocol.encodeResponse("", "", "");
-        }
+        CLIENT_EXECUTOR.submit(() -> {
+            byte[] responseBytes;
+            try {
+                AuthProtocol.Challenge challenge = AuthProtocol.decodeChallenge(challengeBytes);
+                responseBytes = TICKET_PROVIDER.buildResponse(challenge);
+            } catch (Exception e) {
+                LOGGER.warn("[CentralCorp Auth-Guard] Invalid Forge login challenge: {}", e.getMessage());
+                responseBytes = AuthProtocol.encodeResponse("", "", "");
+            }
 
-        CentralCorpAuthGuardForge.CHANNEL.reply(
-                new CentralCorpAuthGuardForge.ResponsePacket(responseBytes),
-                ctx
-        );
+            CentralCorpAuthGuardForge.CHANNEL.reply(
+                    new CentralCorpAuthGuardForge.ResponsePacket(responseBytes),
+                    ctx
+            );
+        });
     }
 }

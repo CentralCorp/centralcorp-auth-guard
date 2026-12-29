@@ -103,7 +103,7 @@ public final class CentralCorpAuthGuardForge1165 {
                 .encoder(ResponsePacket::encode)
                 .decoder(ResponsePacket::decode)
                 .markAsLoginPacket()
-                .consumer(FMLHandshakeHandler.indexFirst(this::handleResponse))
+                .consumer(FMLHandshakeHandler.biConsumerFor(this::handleResponse))
                 .add();
 
         MinecraftForge.EVENT_BUS.register(this);

@@ -15,30 +15,35 @@ import net.minecraftforge.event.entity.player.PlayerNegotiationEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.loading.FMLPaths;
+import net.minecraftforge.network.HandshakeHandler;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
+import org.apache.commons.lang3.tuple.Pair;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 /**
  * Forge 1.20.1 LOGIN-phase negotiation adapter for CentralCorp Auth-Guard v1 ({@code cc-ag-v1}).
  *
- * <p>Uses {@link PlayerNegotiationEvent} (official Forge async pre-join hook with
- * {@code enqueueWork(Future)}) together with {@link SimpleChannel} on channel
- * {@code centralcorp:auth}, ensuring every connection receives a unique challenge nonce and
- * verification runs off the Netty event loop before world join.
+ * <p>Uses Forge's official {@link HandshakeHandler} / {@code fml:loginwrapper} 4-step exchange
+ * ({@code Hello -> HelloAck -> Challenge -> Response}) paired with {@link PlayerNegotiationEvent}
+ * so every packet is properly wrapped on the wire (avoiding raw custom query collisions) and
+ * verification holds login open off the Netty event loop before world join.
  */
 @Mod(CentralCorpAuthGuardForge.MOD_ID)
 public final class CentralCorpAuthGuardForge {
@@ -71,13 +76,30 @@ public final class CentralCorpAuthGuardForge {
         this.executor = AdapterBootstrap.createVerificationExecutor(4);
 
         int id = 0;
+        CHANNEL.messageBuilder(HelloPacket.class, id++, NetworkDirection.LOGIN_TO_CLIENT)
+                .loginIndex(HelloPacket::getLoginIndex, HelloPacket::setLoginIndex)
+                .encoder(HelloPacket::encode)
+                .decoder(HelloPacket::decode)
+                .consumerNetworkThread(CentralCorpAuthGuardForgeClient::handleHello)
+                .buildLoginPacketList(this::buildHelloPackets)
+                .add();
+
+        CHANNEL.messageBuilder(HelloAckPacket.class, id++, NetworkDirection.LOGIN_TO_SERVER)
+                .loginIndex(HelloAckPacket::getLoginIndex, HelloAckPacket::setLoginIndex)
+                .encoder(HelloAckPacket::encode)
+                .decoder(HelloAckPacket::decode)
+                .consumerNetworkThread(HandshakeHandler.indexFirst(this::handleHelloAck))
+                .add();
+
         CHANNEL.messageBuilder(ChallengePacket.class, id++, NetworkDirection.LOGIN_TO_CLIENT)
+                .loginIndex(ChallengePacket::getLoginIndex, ChallengePacket::setLoginIndex)
                 .encoder(ChallengePacket::encode)
                 .decoder(ChallengePacket::decode)
                 .consumerNetworkThread(CentralCorpAuthGuardForgeClient::handleChallenge)
                 .add();
 
         CHANNEL.messageBuilder(ResponsePacket.class, id++, NetworkDirection.LOGIN_TO_SERVER)
+                .loginIndex(ResponsePacket::getLoginIndex, ResponsePacket::setLoginIndex)
                 .encoder(ResponsePacket::encode)
                 .decoder(ResponsePacket::decode)
                 .consumerNetworkThread(this::handleResponse)
@@ -86,11 +108,29 @@ public final class CentralCorpAuthGuardForge {
         MinecraftForge.EVENT_BUS.addListener(this::onPlayerNegotiation);
         MinecraftForge.EVENT_BUS.addListener(this::onServerStopping);
 
-        LOGGER.info("[CentralCorp Auth-Guard] Forge 1.20.1 LOGIN negotiation adapter initialized on {}.", CHANNEL_NAME);
+        LOGGER.info("[CentralCorp Auth-Guard] Forge 1.20.1 LOGIN handshake adapter initialized on {}.", CHANNEL_NAME);
+    }
+
+    private List<Pair<String, HelloPacket>> buildHelloPackets(boolean isLocal) {
+        if (isLocal || verifier.getConfig().getMode() == AuthGuardConfig.Mode.OFF) {
+            return Collections.emptyList();
+        }
+        return Collections.singletonList(Pair.of("centralcorp_auth_guard:hello", new HelloPacket()));
     }
 
     private void onServerStopping(ServerStoppingEvent event) {
         executor.shutdownNow();
+    }
+
+    private PendingAuth getOrCreatePending(Connection connection) {
+        synchronized (pendingByConnection) {
+            PendingAuth existing = pendingByConnection.get(connection);
+            if (existing == null) {
+                existing = new PendingAuth();
+                pendingByConnection.put(connection, existing);
+            }
+            return existing;
+        }
     }
 
     private void onPlayerNegotiation(PlayerNegotiationEvent event) {
@@ -100,28 +140,22 @@ public final class CentralCorpAuthGuardForge {
         }
 
         Connection connection = event.getConnection();
+        if (connection.isMemoryConnection()) {
+            return;
+        }
+
         GameProfile profile = event.getProfile();
         String username = (profile != null && profile.getName() != null) ? profile.getName() : "";
         String uuid = (profile != null && profile.getId() != null) ? profile.getId().toString() : null;
         String playerIp = extractIp(connection.getRemoteAddress());
 
-        AuthProtocol.Challenge challenge = verifier.createChallenge();
-        CompletableFuture<AuthProtocol.Response> responseFuture = new CompletableFuture<>();
-        PendingAuth pending = new PendingAuth(challenge, username, uuid, playerIp, responseFuture);
-        pendingByConnection.put(connection, pending);
+        PendingAuth pending = getOrCreatePending(connection);
 
-        byte[] encoded = AuthProtocol.encodeChallenge(
-                challenge.getNonceHex(),
-                challenge.getServerId(),
-                challenge.getMode()
-        );
-        CHANNEL.sendTo(new ChallengePacket(encoded), connection, NetworkDirection.LOGIN_TO_CLIENT);
-
-        long timeoutMs = cfg.getConnectTimeoutMs() + cfg.getReadTimeoutMs() + 2000L;
+        long timeoutMs = cfg.getConnectTimeoutMs() + cfg.getReadTimeoutMs() + 5000L;
         CompletableFuture<Void> verificationGate = CompletableFuture.runAsync(() -> {
             AuthProtocol.Response response;
             try {
-                response = responseFuture.get(timeoutMs, TimeUnit.MILLISECONDS);
+                response = pending.responseFuture.get(timeoutMs, TimeUnit.MILLISECONDS);
             } catch (Exception e) {
                 pendingByConnection.remove(connection);
                 if (cfg.getMode() == AuthGuardConfig.Mode.PERMISSIVE) {
@@ -130,6 +164,17 @@ public final class CentralCorpAuthGuardForge {
                 }
                 LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code=missing_ticket_timeout).", username);
                 connection.disconnect(Component.literal(cfg.getKickMessageMissing()));
+                return;
+            }
+
+            pendingByConnection.remove(connection);
+            AuthProtocol.Challenge challenge = pending.challenge;
+            if (challenge == null) {
+                if (cfg.getMode() == AuthGuardConfig.Mode.PERMISSIVE) {
+                    return;
+                }
+                LOGGER.warn("[CentralCorp Auth-Guard] Denied '{}' (code=missing_challenge_state).", username);
+                connection.disconnect(Component.literal(cfg.getKickMessageInvalid()));
                 return;
             }
 
@@ -147,13 +192,46 @@ public final class CentralCorpAuthGuardForge {
         event.enqueueWork(verificationGate);
     }
 
+    private void handleHelloAck(
+            HandshakeHandler handler,
+            HelloAckPacket packet,
+            Supplier<NetworkEvent.Context> ctxSupplier
+    ) {
+        NetworkEvent.Context ctx = ctxSupplier.get();
+        ctx.setPacketHandled(true);
+
+        if (verifier.getConfig().getMode() == AuthGuardConfig.Mode.OFF) {
+            return;
+        }
+
+        Connection connection = ctx.getNetworkManager();
+        if (connection.isMemoryConnection()) {
+            return;
+        }
+
+        PendingAuth pending = getOrCreatePending(connection);
+        if (!pending.challengeSent.compareAndSet(false, true)) {
+            return;
+        }
+
+        AuthProtocol.Challenge challenge = verifier.createChallenge();
+        pending.challenge = challenge;
+
+        byte[] encoded = AuthProtocol.encodeChallenge(
+                challenge.getNonceHex(),
+                challenge.getServerId(),
+                challenge.getMode()
+        );
+        CHANNEL.reply(new ChallengePacket(encoded), ctx);
+    }
+
     private void handleResponse(ResponsePacket packet, Supplier<NetworkEvent.Context> ctxSupplier) {
         NetworkEvent.Context ctx = ctxSupplier.get();
         ctx.setPacketHandled(true);
 
         Connection connection = ctx.getNetworkManager();
-        PendingAuth pending = pendingByConnection.remove(connection);
-        if (pending == null) {
+        PendingAuth pending = pendingByConnection.get(connection);
+        if (pending == null || !pending.responseHandled.compareAndSet(false, true)) {
             return;
         }
 
@@ -177,32 +255,83 @@ public final class CentralCorpAuthGuardForge {
     }
 
     private static final class PendingAuth {
-        final AuthProtocol.Challenge challenge;
-        final String username;
-        final String uuid;
-        final String playerIp;
-        final CompletableFuture<AuthProtocol.Response> responseFuture;
+        final AtomicBoolean challengeSent = new AtomicBoolean(false);
+        final AtomicBoolean responseHandled = new AtomicBoolean(false);
+        final CompletableFuture<AuthProtocol.Response> responseFuture = new CompletableFuture<>();
+        volatile AuthProtocol.Challenge challenge;
+    }
 
-        PendingAuth(
-                AuthProtocol.Challenge challenge,
-                String username,
-                String uuid,
-                String playerIp,
-                CompletableFuture<AuthProtocol.Response> responseFuture
-        ) {
-            this.challenge = challenge;
-            this.username = username;
-            this.uuid = uuid;
-            this.playerIp = playerIp;
-            this.responseFuture = responseFuture;
+    public static final class HelloPacket implements IntSupplier {
+        private int loginIndex;
+
+        public int getLoginIndex() {
+            return loginIndex;
+        }
+
+        public void setLoginIndex(int loginIndex) {
+            this.loginIndex = loginIndex;
+        }
+
+        @Override
+        public int getAsInt() {
+            return loginIndex;
+        }
+
+        public void encode(FriendlyByteBuf buf) {
+            buf.writeByte(AuthProtocol.PROTOCOL_VERSION);
+        }
+
+        public static HelloPacket decode(FriendlyByteBuf buf) {
+            buf.readByte();
+            return new HelloPacket();
         }
     }
 
-    public static final class ChallengePacket {
+    public static final class HelloAckPacket implements IntSupplier {
+        private int loginIndex;
+
+        public int getLoginIndex() {
+            return loginIndex;
+        }
+
+        public void setLoginIndex(int loginIndex) {
+            this.loginIndex = loginIndex;
+        }
+
+        @Override
+        public int getAsInt() {
+            return loginIndex;
+        }
+
+        public void encode(FriendlyByteBuf buf) {
+            buf.writeByte(AuthProtocol.PROTOCOL_VERSION);
+        }
+
+        public static HelloAckPacket decode(FriendlyByteBuf buf) {
+            buf.readByte();
+            return new HelloAckPacket();
+        }
+    }
+
+    public static final class ChallengePacket implements IntSupplier {
+        private int loginIndex;
         final byte[] data;
 
         public ChallengePacket(byte[] data) {
             this.data = data;
+        }
+
+        public int getLoginIndex() {
+            return loginIndex;
+        }
+
+        public void setLoginIndex(int loginIndex) {
+            this.loginIndex = loginIndex;
+        }
+
+        @Override
+        public int getAsInt() {
+            return loginIndex;
         }
 
         public void encode(FriendlyByteBuf buf) {
@@ -221,11 +350,25 @@ public final class CentralCorpAuthGuardForge {
         }
     }
 
-    public static final class ResponsePacket {
+    public static final class ResponsePacket implements IntSupplier {
+        private int loginIndex;
         final byte[] data;
 
         public ResponsePacket(byte[] data) {
             this.data = data;
+        }
+
+        public int getLoginIndex() {
+            return loginIndex;
+        }
+
+        public void setLoginIndex(int loginIndex) {
+            this.loginIndex = loginIndex;
+        }
+
+        @Override
+        public int getAsInt() {
+            return loginIndex;
         }
 
         public void encode(FriendlyByteBuf buf) {
