@@ -7,6 +7,9 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: write
+
 jobs:
   core:
     name: Core (Java 8 target + JUnit 5)
@@ -22,6 +25,14 @@ jobs:
           gradle-version: '8.8'
       - name: Build and test core + common-adapter
         run: gradle :core:build :adapters:common-adapter:build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-core
+          path: |
+            core/build/libs/*.jar
+            adapters/common-adapter/build/libs/*.jar
+            !core/build/libs/*-sources.jar
+            !core/build/libs/*-javadoc.jar
 
   fabric-1_21_1:
     name: Adapter Fabric 1.21.1
@@ -38,6 +49,12 @@ jobs:
       - name: Build Fabric 1.21.1 adapter
         working-directory: adapters/fabric-1.21.1
         run: gradle build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-fabric-1.21.1
+          path: |
+            adapters/fabric-1.21.1/build/libs/*.jar
+            !adapters/fabric-1.21.1/build/libs/*-sources.jar
 
   fabric-1_20_1:
     name: Adapter Fabric 1.20.1
@@ -54,6 +71,12 @@ jobs:
       - name: Build Fabric 1.20.1 adapter
         working-directory: adapters/fabric-1.20.1
         run: gradle build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-fabric-1.20.1
+          path: |
+            adapters/fabric-1.20.1/build/libs/*.jar
+            !adapters/fabric-1.20.1/build/libs/*-sources.jar
 
   neoforge-1_21_1:
     name: Adapter NeoForge 1.21.1
@@ -70,6 +93,12 @@ jobs:
       - name: Build NeoForge 1.21.1 adapter
         working-directory: adapters/neoforge-1.21.1
         run: gradle build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-neoforge-1.21.1
+          path: |
+            adapters/neoforge-1.21.1/build/libs/*.jar
+            !adapters/neoforge-1.21.1/build/libs/*-sources.jar
 
   forge-1_20_1:
     name: Adapter Forge 1.20.1
@@ -86,6 +115,12 @@ jobs:
       - name: Build Forge 1.20.1 adapter
         working-directory: adapters/forge-1.20.1
         run: gradle build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-forge-1.20.1
+          path: |
+            adapters/forge-1.20.1/build/libs/*.jar
+            !adapters/forge-1.20.1/build/libs/*-sources.jar
 
   plugins:
     name: Plugins (Velocity, Paper, BungeeCord)
@@ -101,6 +136,13 @@ jobs:
           gradle-version: '8.8'
       - name: Build Velocity, Paper, and BungeeCord plugins
         run: gradle :plugins:velocity:build :plugins:paper:build :plugins:bungeecord:build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-plugins
+          path: |
+            plugins/velocity/build/libs/*.jar
+            plugins/paper/build/libs/*.jar
+            plugins/bungeecord/build/libs/*.jar
 
   forge-1_16_5:
     name: Adapter Forge 1.16.5
@@ -111,12 +153,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '8'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.8'
       - name: Build Forge 1.16.5 adapter
         working-directory: adapters/forge-1.16.5
         run: gradle build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-forge-1.16.5
+          path: |
+            adapters/forge-1.16.5/build/libs/*.jar
+            !adapters/forge-1.16.5/build/libs/*-sources.jar
 
   legacy-1_12_2:
     name: Adapter Forge 1.12.2
@@ -137,6 +189,12 @@ jobs:
       - name: Build Forge 1.12.2 adapter
         working-directory: adapters/legacy-1.12.2
         run: gradle build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-forge-1.12.2
+          path: |
+            adapters/legacy-1.12.2/build/libs/*.jar
+            !adapters/legacy-1.12.2/build/libs/*-sources.jar
 
   legacy-1_7_10:
     name: Adapter Forge 1.7.10
@@ -157,3 +215,39 @@ jobs:
       - name: Build Forge 1.7.10 adapter
         working-directory: adapters/legacy-1.7.10
         run: gradle build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-forge-1.7.10
+          path: |
+            adapters/legacy-1.7.10/build/libs/*.jar
+            !adapters/legacy-1.7.10/build/libs/*-sources.jar
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ core, fabric-1_21_1, fabric-1_20_1, neoforge-1_21_1, forge-1_20_1, plugins, forge-1_16_5, legacy-1_12_2, legacy-1_7_10 ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all built JARs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: jar-*
+          path: dist-jars
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          cd dist-jars
+          ls -lh
+          sha256sum *.jar > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
+          files: |
+            dist-jars/*.jar
+            dist-jars/SHA256SUMS.txt
