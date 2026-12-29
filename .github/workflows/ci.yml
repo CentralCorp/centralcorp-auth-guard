@@ -186,6 +186,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.8'
+      - name: Build core and common-adapter JARs
+        run: gradle :core:jar :adapters:common-adapter:jar --no-daemon
       - name: Build Forge 1.12.2 adapter
         working-directory: adapters/legacy-1.12.2
         run: gradle build --no-daemon
@@ -212,6 +214,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.8'
+      - name: Build core and common-adapter JARs
+        run: gradle :core:jar :adapters:common-adapter:jar --no-daemon
       - name: Build Forge 1.7.10 adapter
         working-directory: adapters/legacy-1.7.10
         run: gradle build --no-daemon

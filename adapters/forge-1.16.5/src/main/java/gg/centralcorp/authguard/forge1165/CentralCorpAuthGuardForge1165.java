@@ -168,9 +168,10 @@ public final class CentralCorpAuthGuardForge1165 {
         final String claimedUuid;
         if (netManager.getPacketListener() instanceof ServerLoginNetHandler) {
             ServerLoginNetHandler loginHandler = (ServerLoginNetHandler) netManager.getPacketListener();
-            if (loginHandler.gameProfile != null) {
-                username = loginHandler.gameProfile.getName() != null ? loginHandler.gameProfile.getName() : "";
-                claimedUuid = loginHandler.gameProfile.getId() != null ? loginHandler.gameProfile.getId().toString() : null;
+            com.mojang.authlib.GameProfile profile = extractGameProfile(loginHandler);
+            if (profile != null) {
+                username = profile.getName() != null ? profile.getName() : "";
+                claimedUuid = profile.getId() != null ? profile.getId().toString() : null;
             } else {
                 username = "";
                 claimedUuid = null;
@@ -220,6 +221,28 @@ public final class CentralCorpAuthGuardForge1165 {
             }
         }
         return null;
+    }
+
+    private static volatile java.lang.reflect.Field gameProfileField;
+
+    private static com.mojang.authlib.GameProfile extractGameProfile(ServerLoginNetHandler handler) {
+        try {
+            java.lang.reflect.Field field = gameProfileField;
+            if (field == null) {
+                for (java.lang.reflect.Field candidate : ServerLoginNetHandler.class.getDeclaredFields()) {
+                    if (com.mojang.authlib.GameProfile.class.isAssignableFrom(candidate.getType())) {
+                        candidate.setAccessible(true);
+                        gameProfileField = candidate;
+                        field = candidate;
+                        break;
+                    }
+                }
+            }
+            return field != null ? (com.mojang.authlib.GameProfile) field.get(handler) : null;
+        } catch (Throwable t) {
+            LOGGER.warn("[CentralCorp Auth-Guard] Unable to read ServerLoginNetHandler gameProfile: {}", t.toString());
+            return null;
+        }
     }
 
     public static final class HelloPacket implements IntSupplier {

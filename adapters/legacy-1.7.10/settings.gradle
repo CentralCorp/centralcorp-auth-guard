@@ -10,4 +10,3 @@ pluginManagement {
 }
 
 rootProject.name = 'centralcorp-auth-guard-forge-1.7.10'
-includeBuild('../..')
