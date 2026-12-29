@@ -23,19 +23,22 @@ repositories {
     maven("https://maven.minecraftforge.net/")
 }
 
-jarJar.enable()
+val embed by configurations.creating
+configurations.implementation.get().extendsFrom(embed)
 
 dependencies {
     minecraft("net.minecraftforge:forge:${property("minecraft_version")}-${property("forge_version")}")
 
-    implementation("gg.centralcorp.authguard:core:1.0.0")
-    implementation("gg.centralcorp.authguard:common-adapter:1.0.0")
-    jarJar("gg.centralcorp.authguard:core:[1.0.0,2.0.0)") {
-        jarJar.ranged(this, "[1.0.0,2.0.0)")
-    }
-    jarJar("gg.centralcorp.authguard:common-adapter:[1.0.0,2.0.0)") {
-        jarJar.ranged(this, "[1.0.0,2.0.0)")
-    }
+    embed("gg.centralcorp.authguard:core:1.0.0")
+    embed("gg.centralcorp.authguard:common-adapter:1.0.0")
+}
+
+tasks.jar {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from({
+        embed.map { if (it.isDirectory) it else zipTree(it) }
+    })
+    exclude("META-INF/MANIFEST.MF")
 }
 
 tasks.withType<JavaCompile>().configureEach {

@@ -251,6 +251,13 @@ jobs:
           done
 
           ls -lh *.jar
+          for j in *.jar; do
+            size=$(stat -c%s "$j")
+            if [ "$size" -lt 50000 ]; then
+              echo "ERROR: $j is unexpectedly small ($size bytes) — likely missing shaded core/common-adapter!"
+              exit 1
+            fi
+          done
           sha256sum *.jar > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
