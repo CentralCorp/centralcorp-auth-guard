@@ -183,7 +183,7 @@ public final class CentralCorpAuthGuard1710 {
         }
         final UUID uuid = mp.getUniqueID();
         final LegacyFreezeManager.PendingAuthState pending = freezeManager.getPending(uuid);
-        if (pending == null) {
+        if (pending == null || !pending.tryClaimSubmission()) {
             return;
         }
 
@@ -207,13 +207,18 @@ public final class CentralCorpAuthGuard1710 {
         final String playerIp = extractIp(mp.playerNetServerHandler.netManager.getSocketAddress());
         final AuthProtocol.Challenge challenge = pending.getChallenge();
 
-        executor.execute(new Runnable() {
-            @Override
-            public void run() {
-                VerificationResult result = verifier.verifyResponse(challenge, username, claimedUuid, playerIp, response);
-                enqueueResult(mp, result);
-            }
-        });
+        try {
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    VerificationResult result = verifier.verifyResponse(challenge, username, claimedUuid, playerIp, response);
+                    enqueueResult(mp, result);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            logger.warn("[CentralCorp Auth-Guard] Verification executor saturated; denying '" + username + "'.");
+            enqueueResult(mp, VerificationResult.deny("panel_unreachable", cfg.formatKickMessage("panel_unreachable", username)));
+        }
     }
 
     private void enqueueResult(final EntityPlayerMP mp, final VerificationResult result) {

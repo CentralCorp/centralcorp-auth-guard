@@ -8,8 +8,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -20,6 +22,7 @@ import java.util.function.Consumer;
 public final class AdapterBootstrap {
 
     public static final String CONFIG_FILE_NAME = "centralcorp-auth-guard.properties";
+    public static final int DEFAULT_VERIFICATION_QUEUE_CAPACITY = 256;
 
     private AdapterBootstrap() {
     }
@@ -62,19 +65,35 @@ public final class AdapterBootstrap {
     }
 
     /**
-     * Creates a daemon thread pool for asynchronous Auth-Guard HTTP/crypto verification so server
-     * Netty event loops and tick threads are never blocked.
+     * Creates a bounded daemon thread pool for asynchronous Auth-Guard HTTP/crypto verification so
+     * server Netty event loops and tick threads are never blocked or exhausted.
      */
     public static ExecutorService createVerificationExecutor(int threads) {
+        return createVerificationExecutor(threads, DEFAULT_VERIFICATION_QUEUE_CAPACITY);
+    }
+
+    /**
+     * Creates a bounded daemon thread pool with an explicit queue capacity.
+     */
+    public static ExecutorService createVerificationExecutor(int threads, int queueCapacity) {
         final int count = Math.max(1, threads);
+        final int capacity = Math.max(1, queueCapacity);
         final AtomicInteger idx = new AtomicInteger(1);
-        return Executors.newFixedThreadPool(count, new ThreadFactory() {
-            @Override
-            public Thread newThread(Runnable r) {
-                Thread t = new Thread(r, "cc-auth-guard-verify-" + idx.getAndIncrement());
-                t.setDaemon(true);
-                return t;
-            }
-        });
+        return new ThreadPoolExecutor(
+                count,
+                count,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue<Runnable>(capacity),
+                new ThreadFactory() {
+                    @Override
+                    public Thread newThread(Runnable r) {
+                        Thread t = new Thread(r, "cc-auth-guard-verify-" + idx.getAndIncrement());
+                        t.setDaemon(true);
+                        return t;
+                    }
+                },
+                new ThreadPoolExecutor.AbortPolicy()
+        );
     }
 }

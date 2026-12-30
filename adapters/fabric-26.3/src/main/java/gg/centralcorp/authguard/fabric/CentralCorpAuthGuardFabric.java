@@ -84,7 +84,8 @@ public final class CentralCorpAuthGuardFabric implements ModInitializer {
 
             String username = safeUsername(handler);
 
-            if (!understood || buf.readableBytes() <= 0) {
+            int readable = buf.readableBytes();
+            if (!understood || readable <= 0) {
                 if (cfg.getMode() == AuthGuardConfig.Mode.PERMISSIVE) {
                     LOGGER.info("[CentralCorp Auth-Guard] Allowing '{}' without Auth-Guard response (PERMISSIVE).",
                             username);
@@ -94,7 +95,13 @@ public final class CentralCorpAuthGuardFabric implements ModInitializer {
                 return;
             }
 
-            byte[] raw = new byte[buf.readableBytes()];
+            if (readable > AuthProtocol.MAX_PACKET_SIZE) {
+                LOGGER.warn("[CentralCorp Auth-Guard] Oversized response packet ({} bytes) from '{}'.", readable, username);
+                safeDisconnect(handler, username, "malformed_packet", cfg.formatKickMessage("malformed_packet", username));
+                return;
+            }
+
+            byte[] raw = new byte[readable];
             buf.readBytes(raw);
 
             AuthProtocol.Response response;

@@ -19,6 +19,7 @@ import java.util.Map;
 public final class JwksCache {
 
     private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
+    private static final long REFRESH_COOLDOWN_MS = 30_000L;
 
     private final String jwksUrl;
     private final int connectTimeoutMs;
@@ -28,6 +29,7 @@ public final class JwksCache {
     private volatile Map<String, byte[]> remoteKeys = Collections.emptyMap();
     private volatile String etag = null;
     private volatile long lastFetchEpochMs = 0L;
+    private volatile long lastAttemptEpochMs = 0L;
     private volatile int lastHttpStatus = 0;
 
     public JwksCache(AuthGuardConfig config) {
@@ -63,7 +65,7 @@ public final class JwksCache {
 
     /**
      * Resolves the 32-byte Ed25519 public key for {@code kid}, refreshing from the remote JWKS
-     * endpoint if missing locally and a URL is configured.
+     * endpoint if missing locally and a URL is configured (subject to a 30s cooldown).
      */
     public byte[] getPublicKey(String kid) {
         if (kid == null || kid.trim().isEmpty()) {
@@ -77,25 +79,28 @@ public final class JwksCache {
         }
 
         if (!jwksUrl.isEmpty()) {
-            try {
-                refresh();
-            } catch (IOException ignored) {
-                // Best-effort refresh; fall back to cached/pinned keys below
-            }
-            found = lookupCached(keyId);
-            if (found != null) {
-                return found.clone();
+            long nowMs = System.currentTimeMillis();
+            if (lastAttemptEpochMs == 0L || (nowMs - lastAttemptEpochMs) >= REFRESH_COOLDOWN_MS) {
+                try {
+                    refresh();
+                } catch (IOException ignored) {
+                    // Best-effort refresh; fall back to cached/pinned keys below
+                }
+                found = lookupCached(keyId);
+                if (found != null) {
+                    return found.clone();
+                }
             }
         }
         return null;
     }
 
     private byte[] lookupCached(String keyId) {
-        byte[] remote = remoteKeys.get(keyId);
-        if (remote != null) {
-            return remote;
+        byte[] pinned = pinnedKeys.get(keyId);
+        if (pinned != null) {
+            return pinned;
         }
-        return pinnedKeys.get(keyId);
+        return remoteKeys.get(keyId);
     }
 
     /**
@@ -108,7 +113,10 @@ public final class JwksCache {
         if (jwksUrl.isEmpty()) {
             return false;
         }
-        HttpURLConnection conn = (HttpURLConnection) new URL(jwksUrl).openConnection();
+        this.lastAttemptEpochMs = System.currentTimeMillis();
+        URL url = validateHttpUrl(jwksUrl, true);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setInstanceFollowRedirects(false);
         conn.setRequestMethod("GET");
         conn.setConnectTimeout(connectTimeoutMs);
         conn.setReadTimeout(readTimeoutMs);
@@ -181,17 +189,18 @@ public final class JwksCache {
                 }
             }
 
+            String trimmedKid = kid.trim();
             byte[] decoded = Base64Url.decodeOrNull(x.trim());
-            if (decoded != null && decoded.length == 32) {
-                out.put(kid.trim(), decoded);
+            if (decoded != null && decoded.length == 32 && CryptoUtils.computeKid(decoded).equals(trimmedKid)) {
+                out.put(trimmedKid, decoded);
             }
         }
         return out;
     }
 
     public Map<String, byte[]> getEffectiveKeys() {
-        Map<String, byte[]> merged = new LinkedHashMap<String, byte[]>(pinnedKeys);
-        merged.putAll(remoteKeys);
+        Map<String, byte[]> merged = new LinkedHashMap<String, byte[]>(remoteKeys);
+        merged.putAll(pinnedKeys);
         return Collections.unmodifiableMap(merged);
     }
 
@@ -205,6 +214,33 @@ public final class JwksCache {
 
     public int getLastHttpStatus() {
         return lastHttpStatus;
+    }
+
+    static URL validateHttpUrl(String rawUrl, boolean allowLoopbackHttp) throws IOException {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            throw new IOException("URL must not be empty");
+        }
+        URL url = new URL(rawUrl.trim());
+        String protocol = url.getProtocol() != null ? url.getProtocol().toLowerCase(Locale.ROOT) : "";
+        String host = url.getHost() != null ? url.getHost().toLowerCase(Locale.ROOT) : "";
+        if (host.isEmpty()) {
+            throw new IOException("URL must include a host");
+        }
+        if ("https".equals(protocol)) {
+            return url;
+        }
+        if (allowLoopbackHttp && "http".equals(protocol) && isLoopbackHost(host)) {
+            return url;
+        }
+        throw new IOException("Refusing non-HTTPS URL for remote endpoint (scheme=" + protocol + ", host=" + host + ")");
+    }
+
+    private static boolean isLoopbackHost(String host) {
+        String normalized = host;
+        if (normalized.startsWith("[") && normalized.endsWith("]")) {
+            normalized = normalized.substring(1, normalized.length() - 1);
+        }
+        return "127.0.0.1".equals(normalized) || "localhost".equals(normalized) || "::1".equals(normalized);
     }
 
     static String readLimitedUtf8(InputStream in, int maxBytes) throws IOException {

@@ -223,7 +223,9 @@ public final class ServerAuthVerifier {
         byte[] payloadBytes = MiniJson.stringify(body).getBytes(StandardCharsets.UTF_8);
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(verifyUrl).openConnection();
+            URL url = JwksCache.validateHttpUrl(verifyUrl, true);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod("POST");
             conn.setConnectTimeout(config.getConnectTimeoutMs());
             conn.setReadTimeout(config.getReadTimeoutMs());

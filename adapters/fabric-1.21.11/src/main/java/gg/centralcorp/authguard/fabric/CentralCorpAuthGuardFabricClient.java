@@ -26,7 +26,14 @@ public final class CentralCorpAuthGuardFabricClient implements ClientModInitiali
         ClientLoginNetworking.registerGlobalReceiver(
                 CentralCorpAuthGuardFabric.CHANNEL,
                 (client, handler, buf, listenerAdder) -> {
-                    byte[] raw = new byte[buf.readableBytes()];
+                    int readable = buf.readableBytes();
+                    if (readable <= 0 || readable > AuthProtocol.MAX_PACKET_SIZE) {
+                        LOGGER.warn("[CentralCorp Auth-Guard] Invalid login challenge size: {} bytes", readable);
+                        return CompletableFuture.completedFuture(
+                                new FriendlyByteBuf(Unpooled.wrappedBuffer(AuthProtocol.encodeResponse("", "", "")))
+                        );
+                    }
+                    byte[] raw = new byte[readable];
                     buf.readBytes(raw);
                     return CompletableFuture.supplyAsync(() -> {
                         try {

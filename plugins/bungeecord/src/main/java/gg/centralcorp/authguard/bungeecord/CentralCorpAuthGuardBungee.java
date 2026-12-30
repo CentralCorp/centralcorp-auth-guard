@@ -203,15 +203,15 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
         if (!(event.getSender() instanceof ProxiedPlayer)) {
             return;
         }
+        // Prevent clients from forwarding spoofed auth frames to backend servers even when not pending.
+        event.setCancelled(true);
+
         final ProxiedPlayer player = (ProxiedPlayer) event.getSender();
         UUID uuid = player.getUniqueId();
         LegacyFreezeManager.PendingAuthState pending = freezeManager.getPending(uuid);
-        if (pending == null) {
+        if (pending == null || !pending.tryClaimSubmission()) {
             return;
         }
-
-        // Prevent unauthenticated clients from forwarding spoofed auth frames to backend servers.
-        event.setCancelled(true);
 
         AuthGuardConfig cfg = verifier.getConfig();
         final AuthProtocol.Response response;
@@ -229,13 +229,18 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
         final String playerIp = extractIp(player.getAddress());
         final AuthProtocol.Challenge challenge = pending.getChallenge();
 
-        executor.execute(new Runnable() {
-            @Override
-            public void run() {
-                VerificationResult result = verifier.verifyResponse(challenge, username, claimedUuid, playerIp, response);
-                finishVerification(player, tag, result);
-            }
-        });
+        try {
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    VerificationResult result = verifier.verifyResponse(challenge, username, claimedUuid, playerIp, response);
+                    finishVerification(player, tag, result);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            getLogger().warning("[CentralCorp Auth-Guard] Verification executor saturated; denying '" + username + "'.");
+            finishVerification(player, tag, VerificationResult.deny("panel_unreachable", cfg.formatKickMessage("panel_unreachable", username)));
+        }
     }
 
     @EventHandler
@@ -302,7 +307,7 @@ public final class CentralCorpAuthGuardBungee extends Plugin implements Listener
         getLogger().warning("[CentralCorp Auth-Guard] Denied '" + player.getName()
                 + "' (code=" + code + ", reason='" + reason + "').");
         if (player.isConnected()) {
-            player.disconnect(TextComponent.fromLegacyText(reason));
+            player.disconnect(new TextComponent(reason));
         }
     }
 

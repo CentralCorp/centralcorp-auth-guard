@@ -333,7 +333,7 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
         }
         UUID uuid = player.getUniqueId();
         LegacyFreezeManager.PendingAuthState pending = freezeManager.getPending(uuid);
-        if (pending == null) {
+        if (pending == null || !pending.tryClaimSubmission()) {
             return;
         }
 
@@ -352,18 +352,23 @@ public final class CentralCorpAuthGuardPaper extends JavaPlugin implements Liste
         final String playerIp = extractIp(player.getAddress());
         final AuthProtocol.Challenge challenge = pending.getChallenge();
 
-        executor.execute(new Runnable() {
-            @Override
-            public void run() {
-                final VerificationResult result = verifier.verifyResponse(challenge, username, claimedUuid, playerIp, response);
-                getServer().getScheduler().runTask(CentralCorpAuthGuardPaper.this, new Runnable() {
-                    @Override
-                    public void run() {
-                        finishVerification(player, result);
-                    }
-                });
-            }
-        });
+        try {
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    final VerificationResult result = verifier.verifyResponse(challenge, username, claimedUuid, playerIp, response);
+                    getServer().getScheduler().runTask(CentralCorpAuthGuardPaper.this, new Runnable() {
+                        @Override
+                        public void run() {
+                            finishVerification(player, result);
+                        }
+                    });
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            getLogger().warning("[CentralCorp Auth-Guard] Verification executor saturated; denying '" + username + "'.");
+            finishVerification(player, VerificationResult.deny("panel_unreachable", cfg.formatKickMessage("panel_unreachable", username)));
+        }
     }
 
     private void finishVerification(Player player, VerificationResult result) {

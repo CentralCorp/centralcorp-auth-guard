@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Thread-safe pure Java 8 state tracker for post-login ("freeze while authenticating") adapters
@@ -44,6 +45,18 @@ public final class LegacyFreezeManager {
         authenticated.remove(uuid);
         pending.put(uuid, state);
         return state;
+    }
+
+    /**
+     * Atomically claims the right to submit an authentication response for the player's active
+     * pending challenge. Returns {@code true} only for the first caller.
+     */
+    public boolean tryClaimSubmission(UUID uuid) {
+        if (uuid == null) {
+            return false;
+        }
+        PendingAuthState state = pending.get(uuid);
+        return state != null && state.tryClaimSubmission();
     }
 
     /**
@@ -149,6 +162,7 @@ public final class LegacyFreezeManager {
         private final long deadlineMs;
         private final String username;
         private final long startedAtMs;
+        private final AtomicBoolean submissionClaimed = new AtomicBoolean(false);
 
         public PendingAuthState(AuthProtocol.Challenge challenge, long deadlineMs, String username, long startedAtMs) {
             if (challenge == null) {
@@ -178,6 +192,15 @@ public final class LegacyFreezeManager {
 
         public boolean isExpired(long nowMs) {
             return nowMs >= deadlineMs;
+        }
+
+        /**
+         * Atomically marks this pending authentication challenge as having received a response.
+         *
+         * @return {@code true} only for the first submission
+         */
+        public boolean tryClaimSubmission() {
+            return submissionClaimed.compareAndSet(false, true);
         }
     }
 }

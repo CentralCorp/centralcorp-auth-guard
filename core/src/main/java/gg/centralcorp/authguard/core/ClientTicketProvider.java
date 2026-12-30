@@ -7,6 +7,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.LinkedHashMap;
@@ -114,11 +115,26 @@ public final class ClientTicketProvider {
         if (ticketFilePath == null) {
             return;
         }
+        boolean isSymlink = false;
         try {
-            if (!Files.exists(ticketFilePath)) {
+            if (!Files.exists(ticketFilePath, LinkOption.NOFOLLOW_LINKS)) {
+                return;
+            }
+            if (Files.isSymbolicLink(ticketFilePath)) {
+                isSymlink = true;
+                return;
+            }
+            if (!Files.isRegularFile(ticketFilePath, LinkOption.NOFOLLOW_LINKS)) {
+                return;
+            }
+            long fileSize = Files.size(ticketFilePath);
+            if (fileSize < 0L || fileSize > MAX_IPC_RESPONSE_BYTES) {
                 return;
             }
             byte[] bytes = Files.readAllBytes(ticketFilePath);
+            if (bytes.length > MAX_IPC_RESPONSE_BYTES) {
+                return;
+            }
             String json = new String(bytes, StandardCharsets.UTF_8);
             HandoffTicket parsed = parseHandoffJson(json);
             if (parsed != null) {
@@ -127,10 +143,12 @@ public final class ClientTicketProvider {
         } catch (IOException | IllegalArgumentException ignored) {
             // Best-effort load without exposing sensitive ticket data
         } finally {
-            try {
-                Files.deleteIfExists(ticketFilePath);
-            } catch (IOException ignored) {
-                // Best-effort deletion
+            if (!isSymlink) {
+                try {
+                    Files.deleteIfExists(ticketFilePath);
+                } catch (IOException ignored) {
+                    // Best-effort deletion
+                }
             }
         }
     }
@@ -211,7 +229,9 @@ public final class ClientTicketProvider {
             }
             byte[] body = MiniJson.stringify(req).getBytes(StandardCharsets.UTF_8);
 
-            conn = (HttpURLConnection) new URL(ipcUrl).openConnection();
+            URL url = JwksCache.validateHttpUrl(ipcUrl, true);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod("POST");
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);

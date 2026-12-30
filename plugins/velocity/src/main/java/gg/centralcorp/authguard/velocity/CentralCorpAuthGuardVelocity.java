@@ -226,8 +226,8 @@ public final class CentralCorpAuthGuardVelocity {
     public void onDisconnect(DisconnectEvent event) {
         // Defensive cleanup in case GameProfileRequestEvent did not run or online-mode is enabled.
         // WeakHashMap also guarantees automatic reclamation when connections are GC'd.
-        if (verifiedConnections.size() > 1024) {
-            verifiedConnections.clear();
+        if (event.getPlayer() != null) {
+            verifiedConnections.remove(event.getPlayer());
         }
     }
 
