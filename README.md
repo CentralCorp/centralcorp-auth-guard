@@ -1,126 +1,72 @@
 # CentralCorp Auth-Guard (`cc-ag-v1`)
 
-Pre-join cryptographic authentication mod, proxy/server plugins, and zero-dependency Java 8 core library for the **CentralCorp Auth-Guard v1 (`cc-ag-v1`)** protocol.
+**CentralCorp Auth-Guard** protects your Minecraft servers by ensuring every joining player launched the game from your **official [CentralCorp Launcher](https://github.com/CentralCorp/CentralCorp-Launcher)** and owns their claimed username — preventing impersonation even on offline-mode or Hybrid (Azuriom + Microsoft) servers.
 
-Ensures players joining protected Minecraft servers launched from the official **CentralCorp Launcher** present a valid, single-use Ed25519-signed `ccag1` ticket issued by **CentralPanel v2** or **centralcorp-panel-plugin**.
+<p>
+  <a href="https://github.com/CentralCorp/centralcorp-auth-guard/releases"><img src="https://img.shields.io/github/v/release/CentralCorp/centralcorp-auth-guard?include_prereleases&label=release" alt="Latest release"></a>
+  <a href="https://github.com/CentralCorp/centralcorp-auth-guard/actions"><img src="https://img.shields.io/github/actions/workflow/status/CentralCorp/centralcorp-auth-guard/build.yml?branch=main&label=build" alt="Build status"></a>
+  <a href="https://centralcorp.github.io/en/features/auth-guard"><img src="https://img.shields.io/badge/docs-Auth--Guard%20Guide-0ea5e9.svg" alt="Documentation"></a>
+  <a href="https://discord.gg/VCmNXHvf77"><img src="https://img.shields.io/badge/Discord-Join%20Server-5865F2.svg?logo=discord&logoColor=white" alt="Discord"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-3451b2.svg" alt="License"></a>
+</p>
 
-## Compatibility & Status Matrix
+**[Step-by-Step Setup Guide](https://centralcorp.github.io/en/features/auth-guard)** · **[Download Ready-to-Use JARs](https://github.com/CentralCorp/centralcorp-auth-guard/releases)** · **[Documentation](https://centralcorp.github.io/en/)** · **[Discord Support](https://discord.gg/VCmNXHvf77)**
 
-Every GitHub Release publishes **only ready-to-use end-user JARs** (38 JARs + `SHA256SUMS.txt` — `core`, `common-adapter`, `-dev.jar`, and thin non-`jarJar` JARs are excluded, and Forge `*-all.jar` artifacts are renamed cleanly to `centralcorp-auth-guard-forge-<mc>-1.0.0.jar`).
+---
 
-| Loader / Platform | Supported Versions | Java | Verification Phase | Status |
-| :--- | :--- | :--- | :--- | :--- |
-| **Fabric** (14) | `1.16.5`, `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.4`, `1.21.8`, `1.21.11`, `26.1.2`, `26.2`, `26.3` | 8 (`1.16.5`), 17 (`1.18.2–1.20.4`), 21 (`1.20.6–1.21.11`), 25 (`26.x`) | Pre-world `LOGIN` query (`centralcorp:auth`) | **CI Green (14/14)** |
-| **NeoForge** (10) | `1.20.4`, `1.20.6`, `1.21.1`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.11`, `26.1.2`, `26.2`, `26.3` | 17 (`1.20.4`), 21 (`1.20.6–1.21.11`), 25 (`26.x`) | Pre-world `CONFIGURATION` task (`centralcorp:auth`) | **CI Green (10/10)** |
-| **Forge** (11) | `1.7.10`, `1.12.2`, `1.16.5`, `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.4`, `1.21.1`, `1.21.4`, `1.21.8` | 8 (`1.7.10–1.16.5`), 17 (`1.18.2–1.20.4`), 21 (`1.21.x`) | Post-login freeze (`1.7.10`, `1.12.2`, `1.20.4–1.21.8`) / Pre-world `LOGIN` (`1.16.5–1.20.1`) | **CI Green (11/11)** |
-| **Velocity** | `3.3+ / 3.4` | 21 | Pre-world `LOGIN` (`PreLoginEvent`) | **CI Green** |
-| **Paper** | `1.21+` | 21 | Post-login freeze (`LegacyFreezeManager`) | **CI Green** |
-| **BungeeCord** | `1.21` | 21 | Post-login freeze (`LegacyFreezeManager`) | **CI Green** |
+## Features
 
-> **Security Recommendation for Paper Networks:** Because Bukkit/Paper plugins only receive plugin messages after `PlayerJoinEvent`, standalone Paper uses `LegacyFreezeManager` post-login gating. For **true pre-world login gating** (blocking unauthenticated players before any world chunk or entity packet is sent), run the **Velocity plugin** in front of Paper with Velocity modern forwarding enabled.
+- **Single-Use Ed25519 Signed Tickets (`ccag1`)** — Issued by **CentralCorp Panel v2** (token prefix `cc_ag_...`) or the **Azuriom Panel Plugin** (token prefix `ccag_srv_...`), verified asynchronously off the main thread.
+- **Anti-Spoof & Hybrid Collision Protection** — Blocks Azuriom accounts from claiming official Microsoft/Mojang usernames in Hybrid mode.
+- **Seamless Reconnects** — Loopback IPC handoff lets players disconnect and rejoin without restarting Minecraft while the launcher stays open.
+- **Offline Signature Fallback** — Optional local verification via cached JWKS (`If-None-Match` ETag + optional pinned keys) if your web panel is temporarily unreachable.
+- **Customizable Kick Messages** — Replace generic `"Disconnected"` messages with localized templates supporting `{code}`, `{username}`, `{instance}`, and `{min_version}`.
+- **Only End-User JARs Released** — Each GitHub release ships clean ready-to-drop JARs + `SHA256SUMS.txt` (no `-dev`, thin, or library JAR clutter).
 
-## Wire Protocol (`cc-ag-v1`)
+## Supported Platforms & Versions
 
-- Modern channel: `centralcorp:auth`
-- Legacy channel (1.7.10 / 1.12.2): `cc_auth`
-- Encoding: Big-Endian, `u8 version (1)`, `u8 msgId`, `u16`-length-prefixed UTF-8 strings with strict bounds checks.
-  - `0x01 CHALLENGE`: `(nonceHex, serverId, mode)`
-  - `0x02 RESPONSE`: `(ticket, proofHex, modHashHex)` where `proofHex = sha256(nonceHex + ":" + ticket)`
-  - `0x03 RESULT`: `(ok, code, message)`
+| Loader / Platform | Supported Versions | Where to Install |
+| --- | --- | --- |
+| **Fabric** (14) | `1.16.5`, `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.4`, `1.21.8`, `1.21.11`, `26.1.2`, `26.2`, `26.3` | Server `mods/` **and** Launcher `mods/` |
+| **NeoForge** (10) | `1.20.4`, `1.20.6`, `1.21.1`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.11`, `26.1.2`, `26.2`, `26.3` | Server `mods/` **and** Launcher `mods/` |
+| **Forge** (11) | `1.7.10`, `1.12.2`, `1.16.5`, `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.4`, `1.21.1`, `1.21.4`, `1.21.8` | Server `mods/` **and** Launcher `mods/` |
+| **Velocity** *(recommended for Paper)* | `3.3+ / 3.4` | Velocity `plugins/` |
+| **Paper / Spigot** | Universal (`1.7.10` – `26.x`) | Server `plugins/` |
+| **BungeeCord** | Universal (`1.7.10` – `26.x`) | Proxy `plugins/` |
 
-## Verification Flow
+> **Tip for Paper/Spigot networks:** For true pre-world login gating (blocking unauthenticated players before any world packet is sent), run the **Velocity plugin** in front of Paper with Velocity modern forwarding enabled.
 
-1. Server generates a 32-byte random hex nonce and sends `CHALLENGE` during `LOGIN` / `CONFIGURATION` (or immediately post-join on legacy/Paper/BungeeCord platforms).
-2. Client loads `ccag-handoff-v1` ticket from `CENTRALCORP_AUTH_TICKET_FILE` (deleting the ephemeral file immediately) or refreshes via loopback IPC (`CENTRALCORP_AUTH_IPC_URL` + `CENTRALCORP_AUTH_IPC_TOKEN`), computes `proof = sha256(nonce + ":" + ticket)`, and sends `RESPONSE`.
-3. Server validates structure & proof asynchronously off the Netty/server thread, then calls `POST verify_url` with `Authorization: Bearer <server_token>`:
-   - `200 OK`: allows join / unfreezes player with canonical UUID & username.
-   - `4xx`: denies immediately (never falls back to offline verification).
-   - Network failure / `5xx`: if `allow_offline_fallback=true`, verifies Ed25519 signature locally via `JwksCache` (ETag `If-None-Match` + pinned keys), clock skew, `instance`, username, UUID (required for `microsoft`), optional `min_launcher_version`, optional `ip_hash`, and single-use `ReplayCache`.
+## Quick Setup (`centralcorp-auth-guard.properties`)
 
-## Server Configuration (`centralcorp-auth-guard.properties`)
-
-Placed in `config/centralcorp-auth-guard.properties` (Forge/Fabric/NeoForge) or `plugins/centralcorp-auth-guard/` / `plugins/CentralCorpAuthGuard/` (Velocity/Paper/BungeeCord).
-
-### Strict Production Example
+1. Enable **Auth-Guard** in your Panel or Azuriom Plugin (default mode: **`strict`**) and create a **Server Token**.
+2. Drop the matching `.jar` from **[Releases](https://github.com/CentralCorp/centralcorp-auth-guard/releases)** into your server (`mods/` or `plugins/`) — and for modded servers, also into the launcher instance's `mods/` folder.
+3. Configure `config/centralcorp-auth-guard.properties` (mods) or `plugins/CentralCorpAuthGuard/centralcorp-auth-guard.properties` (plugins):
 
 ```properties
 mode=STRICT
 instance=survival
 verify_url=https://panel.example.com/utils/auth-guard/verify
 jwks_url=https://panel.example.com/utils/auth-guard/jwks
-server_token=ccag_srv_REPLACE_ME
-min_launcher_version=2.5.0
+server_token=REPLACE_WITH_YOUR_SERVER_TOKEN
+min_launcher_version=5.0.0
 allow_offline_fallback=true
-clock_skew_seconds=5
-connect_timeout_ms=3000
-read_timeout_ms=5000
 auth_timeout_seconds=8
 fail_closed_on_error=true
-# Optional pinned fallback keys:
-# pinned_public_keys.<kid>=<base64url_32byte_ed25519_pubkey>
+use_server_kick_messages=true
 ```
 
-### Gradual Rollout / Migration Example
+For full beginner-friendly installation instructions, custom kick message templates, and troubleshooting, see the **[Auth-Guard Documentation](https://centralcorp.github.io/en/features/auth-guard)**.
 
-```properties
-mode=PERMISSIVE
-instance=lobby
-verify_url=https://panel.example.com/utils/auth-guard/verify
-jwks_url=https://panel.example.com/utils/auth-guard/jwks
-server_token=ccag_srv_REPLACE_ME
-auth_timeout_seconds=8
-allow_offline_fallback=true
-fail_closed_on_error=false
-```
-
-### Customizable Disconnect / Kick Messages
-
-By default, `use_server_kick_messages=true` ensures server-side `kick_message_*` templates override any Panel/Plugin JSON `message`. Set `use_server_kick_messages=false` to prefer the Panel/Plugin JSON `message` when present (falling back to the templates below if missing, blank, or `"Disconnected"`).
-
-Supported placeholders:
-
-| Placeholder | Description |
-| :--- | :--- |
-| `{code}` | Machine error code (e.g. `missing_ticket_timeout`, `ticket_replayed`, `launcher_outdated`) |
-| `{username}` | Player's claimed Minecraft username |
-| `{instance}` | Configured server `instance` slug |
-| `{min_version}` | Configured `min_launcher_version` (defaults to `latest` when unset) |
-
-Available keys in `centralcorp-auth-guard.properties` (and JSON config):
-
-| Property Key | Mapped Error Codes | Default Message |
-| :--- | :--- | :--- |
-| `use_server_kick_messages` | — | `true` |
-| `kick_message_missing` | `missing_ticket`, `missing`, `missing_channel`, `no_ticket` | `Please launch the game using the official CentralCorp Launcher. [{code}]` |
-| `kick_message_timeout` | `missing_ticket_timeout`, `auth_timeout`, `*timeout*` | `No authentication response from client mod in time. Install CentralCorp Auth-Guard and keep the launcher running. [{code}]` |
-| `kick_message_invalid` | `invalid_proof`, `invalid_signature`, `malformed_ticket`, `malformed_packet`, `missing_challenge_state`, `unknown_key`, `instance_mismatch`, `username_mismatch`, `uuid_mismatch`, `ip_mismatch`, fallback | `Authentication failed ({code}). Please restart via the official CentralCorp Launcher.` |
-| `kick_message_expired` | `ticket_expired`, `*expired*` | `Your authentication ticket has expired ({code}). Please keep the launcher open or restart the game.` |
-| `kick_message_replayed` | `ticket_replayed`, `*replay*` | `Your authentication ticket was already used ({code}). Keep the launcher open or restart the game to reconnect.` |
-| `kick_message_outdated` | `launcher_outdated`, `outdated_launcher`, `*outdated*` | `Your CentralCorp Launcher is outdated ({code}). Please update to version {min_version} or newer.` |
-| `kick_message_manifest` | `invalid_build_manifest`, `invalid_build_hash`, `*manifest*`, `*build_hash*` | `Unofficial or modified launcher detected ({code}). Please download the official build.` |
-| `kick_message_panel_unreachable` | `panel_unreachable`, `*unreachable*` | `Authentication service temporarily unreachable ({code}). Please try again in a moment.` |
-| `kick_message_username_reserved` | `username_reserved_microsoft`, `*username_reserved*`, `*reserved_microsoft*` | `This username belongs to an official Microsoft account ({code}). Please sign in with Microsoft or choose another username.` |
-| `kick_message_banned` | `account_banned`, `banned`, `ban` | `Your account is banned from this server ({code}).` |
-| `kick_message_maintenance` | `maintenance`, `*maintenance*` | `This server is currently under maintenance ({code}).` |
-| `kick_message_not_whitelisted` | `not_whitelisted`, `*whitelist*` | `Your account is not whitelisted on this server ({code}).` |
-
-## Building & Testing
+## Building from Source
 
 ```bash
-# Default build: core + tests + common-adapter + Velocity, Paper, and BungeeCord plugins
+# Core + tests + Velocity, Paper, and BungeeCord plugins
 gradle build
 
-# Individual standalone mod adapters (run inside the adapter directory)
+# Individual mod adapter example
 cd adapters/fabric-1.21.1 && gradle build
-cd adapters/fabric-1.20.1 && gradle build
-cd adapters/neoforge-1.21.1 && gradle build
-cd adapters/forge-1.20.1 && gradle build
-cd adapters/forge-1.16.5 && gradle build
-cd adapters/legacy-1.12.2 && gradle build
-cd adapters/legacy-1.7.10 && gradle build
 ```
 
 ## License
 
-Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE).
-Copyright CentralCorp (https://github.com/CentralCorp).
+Licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** (source-available, non-commercial use only). Commercial use requires explicit written permission from CentralCorp.
