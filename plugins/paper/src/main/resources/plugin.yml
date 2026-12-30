@@ -1,5 +1,5 @@
 name: CentralCorpAuthGuard
-version: '1.0.0'
+version: '27.1.0'
 main: gg.centralcorp.authguard.paper.CentralCorpAuthGuardPaper
 api-version: '1.13'
 author: CentralCorp

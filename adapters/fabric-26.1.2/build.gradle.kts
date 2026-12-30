@@ -19,10 +19,10 @@ dependencies {
     implementation("net.fabricmc:fabric-loader:${property("loader_version")}")
     implementation("net.fabricmc.fabric-api:fabric-api:${property("fabric_api_version")}")
 
-    implementation("gg.centralcorp.authguard:core:1.0.0")
-    implementation("gg.centralcorp.authguard:common-adapter:1.0.0")
-    include("gg.centralcorp.authguard:core:1.0.0")
-    include("gg.centralcorp.authguard:common-adapter:1.0.0")
+    implementation("gg.centralcorp.authguard:core:27.1.0")
+    implementation("gg.centralcorp.authguard:common-adapter:27.1.0")
+    include("gg.centralcorp.authguard:core:27.1.0")
+    include("gg.centralcorp.authguard:common-adapter:27.1.0")
 }
 
 java {

@@ -29,8 +29,8 @@ configurations.implementation.get().extendsFrom(embed)
 dependencies {
     minecraft("net.minecraftforge:forge:${property("minecraft_version")}-${property("forge_version")}")
 
-    embed("gg.centralcorp.authguard:core:1.0.0")
-    embed("gg.centralcorp.authguard:common-adapter:1.0.0")
+    embed("gg.centralcorp.authguard:core:27.1.0")
+    embed("gg.centralcorp.authguard:common-adapter:27.1.0")
 }
 
 tasks.jar {

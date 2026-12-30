@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Plugin(
         id = "centralcorp-auth-guard",
         name = "CentralCorp Auth-Guard",
-        version = "1.0.0",
+        version = "27.1.0",
         description = "Pre-login cryptographic authentication (cc-ag-v1) for Velocity proxies",
         authors = {"CentralCorp"},
         url = "https://github.com/CentralCorp/centralcorp-auth-guard"

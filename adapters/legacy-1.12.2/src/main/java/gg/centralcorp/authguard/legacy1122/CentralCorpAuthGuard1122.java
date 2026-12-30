@@ -58,7 +58,7 @@ import java.util.concurrent.ExecutorService;
 @Mod(
         modid = CentralCorpAuthGuard1122.MOD_ID,
         name = "CentralCorp Auth-Guard",
-        version = "1.0.0",
+        version = "27.1.0",
         acceptableRemoteVersions = "*"
 )
 public final class CentralCorpAuthGuard1122 {

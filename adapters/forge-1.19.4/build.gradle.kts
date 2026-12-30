@@ -28,13 +28,13 @@ jarJar.enable()
 dependencies {
     minecraft("net.minecraftforge:forge:${property("minecraft_version")}-${property("forge_version")}")
 
-    implementation("gg.centralcorp.authguard:core:1.0.0")
-    implementation("gg.centralcorp.authguard:common-adapter:1.0.0")
-    jarJar("gg.centralcorp.authguard:core:[1.0.0,2.0.0)") {
-        jarJar.ranged(this, "[1.0.0,2.0.0)")
+    implementation("gg.centralcorp.authguard:core:27.1.0")
+    implementation("gg.centralcorp.authguard:common-adapter:27.1.0")
+    jarJar("gg.centralcorp.authguard:core:[27.1.0,28.0.0)") {
+        jarJar.ranged(this, "[27.1.0,28.0.0)")
     }
-    jarJar("gg.centralcorp.authguard:common-adapter:[1.0.0,2.0.0)") {
-        jarJar.ranged(this, "[1.0.0,2.0.0)")
+    jarJar("gg.centralcorp.authguard:common-adapter:[27.1.0,28.0.0)") {
+        jarJar.ranged(this, "[27.1.0,28.0.0)")
     }
 }
 
